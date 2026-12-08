@@ -6,6 +6,7 @@ import java.awt.*;
 public class DragLayerPanel extends JPanel {
     private Image dragImage;
     private Point cursorPoint;
+    private Rectangle lastDirtyRect;
     private int iconWidth = 55;
     private int iconHeight = 55;
 
@@ -14,7 +15,32 @@ public class DragLayerPanel extends JPanel {
         setLayout(null);
     }
 
-    public void startDrag(ImageIcon icon, Point screenOrPanelPoint) {
+    private Rectangle iconBounds(Point pt) {
+        if (pt == null) return null;
+        int pad = 4;
+        return new Rectangle(
+                pt.x - iconWidth / 2 - pad,
+                pt.y - iconHeight / 2 - pad,
+                iconWidth + pad * 2,
+                iconHeight + pad * 2
+        );
+    }
+
+    private void repaintDirty(Rectangle nextRect) {
+        Rectangle union = null;
+        if (lastDirtyRect != null) union = new Rectangle(lastDirtyRect);
+        if (nextRect != null) {
+            union = (union == null) ? new Rectangle(nextRect) : union.union(nextRect);
+        }
+        lastDirtyRect = nextRect;
+        if (union != null) {
+            repaint(union.x, union.y, union.width, union.height);
+        } else {
+            repaint();
+        }
+    }
+
+    public void startDrag(ImageIcon icon, Point pointInDragLayer) {
         if (icon == null || icon.getImage() == null) {
             stopDrag();
             return;
@@ -22,20 +48,20 @@ public class DragLayerPanel extends JPanel {
         this.dragImage = icon.getImage();
         this.iconWidth = icon.getIconWidth() > 0 ? icon.getIconWidth() : 55;
         this.iconHeight = icon.getIconHeight() > 0 ? icon.getIconHeight() : 55;
-        updateDragPosition(screenOrPanelPoint);
-        repaint();
+        this.cursorPoint = pointInDragLayer;
+        repaintDirty(iconBounds(pointInDragLayer));
     }
 
     public void updateDragPosition(Point pointInDragLayer) {
         if (dragImage == null || pointInDragLayer == null) return;
         this.cursorPoint = pointInDragLayer;
-        repaint();
+        repaintDirty(iconBounds(pointInDragLayer));
     }
 
     public void stopDrag() {
         this.dragImage = null;
         this.cursorPoint = null;
-        repaint();
+        repaintDirty(null);
     }
 
     @Override

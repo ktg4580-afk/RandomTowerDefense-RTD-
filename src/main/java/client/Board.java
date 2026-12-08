@@ -4,6 +4,7 @@ import common.Protocol;
 import javax.swing.*;
 import javax.swing.border.LineBorder;
 import java.awt.*;
+import java.awt.geom.Point2D;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -11,6 +12,7 @@ import java.util.Random;
 public class Board extends JPanel {
     private final int ROWS = 3;
     private final int COLS = 5;
+    private static final int MULTI_SHOT_DELAY_MS = 90;
     private BoardTile[][] tiles;
 
     private BulletLayerPanel bulletLayer;
@@ -59,10 +61,50 @@ public class Board extends JPanel {
         for (int cell = 0; cell < ROWS * COLS; cell++) {
             if ((diceMask & (1 << cell)) == 0) continue;
             BoardTile tile = tiles[cell / COLS][cell % COLS];
+
+            // SlowDice는 총알을 발사하지 않음
+            if (tile.getCurrentSlowDice() != null) continue;
+
             Point start = SwingUtilities.convertPoint(tile, tile.getWidth() / 2,
                     tile.getHeight() / 2, bulletLayer);
-            bulletLayer.addHomingBullet(start.x, start.y, target,
-                    () -> backgroundPanel.getMonsterPoint(ownLane, monsterId), playerId, tick);
+
+            BasicDice basicDice = tile.getCurrentBasicDice();
+            RapidDice rapidDice = tile.getCurrentRapidDice();
+
+            if (basicDice != null) {
+                int count = basicDice.getBulletCount();
+                for (int i = 0; i < count; i++) {
+                    double offsetX = BasicDice.getSpreadOffsetX(i, count);
+                    Point2D.Double shotStart = new Point2D.Double(start.x + offsetX, start.y);
+                    Point2D.Double shotTarget = new Point2D.Double(target.x + offsetX, target.y);
+
+                    bulletLayer.addHomingBullet(
+                            shotStart.x,
+                            shotStart.y,
+                            shotTarget,
+                            () -> {
+                                Point2D.Double mp = backgroundPanel.getMonsterPoint(ownLane, monsterId);
+                                if (mp == null) return null;
+                                return new Point2D.Double(mp.x + offsetX, mp.y);
+                            },
+                            playerId,
+                            tick
+                    );
+                }
+            } else if (rapidDice != null) {
+                bulletLayer.addHomingAreaBullet(
+                        start.x, start.y,
+                        target,
+                        () -> backgroundPanel.getMonsterPoint(ownLane, monsterId),
+                        rapidDice.getAreaRadius(),
+                        rapidDice.getLevel(),
+                        playerId,
+                        tick
+                );
+            } else {
+                bulletLayer.addHomingBullet(start.x, start.y, target,
+                        () -> backgroundPanel.getMonsterPoint(ownLane, monsterId), playerId, tick);
+            }
         }
     }
 
@@ -179,6 +221,27 @@ public class Board extends JPanel {
         NetworkClient.getInstance().send(Protocol.MERGE + " " + fromIndex + " " + toIndex);
     }
 
+    private void requestMoveSlowDice(BoardTile source, BoardTile target) {
+        int fromIndex = getTileIndex(source);
+        int toIndex = getTileIndex(target);
+
+        if (fromIndex < 0 || toIndex < 0 || fromIndex == toIndex || target.hasDice()) {
+            return;
+        }
+
+        SlowDice movingDice = source.getCurrentSlowDice();
+        if (movingDice == null) return;
+
+        // 1. 클라이언트 화면에서 즉시 칸 이동 및 원형 범위 중심 갱신
+        source.removeDiceForMove();
+        movingDice.setHostTile(target);
+        target.setSlowDice(movingDice);
+        repaint();
+
+        // 2. 서버가 보드 배열을 관리하므로 서버에도 이동 동기화 전송
+        NetworkClient.getInstance().send(Protocol.MOVE + " " + fromIndex + " " + toIndex);
+    }
+
     public static class BoardTile extends JPanel {
         private JLabel imageLabel;
         private BasicDice currentBasicDice;
@@ -252,8 +315,14 @@ public class Board extends JPanel {
 
                     Point dropPoint = SwingUtilities.convertPoint(event.getComponent(), event.getPoint(), board);
                     BoardTile target = board.getTileAt(dropPoint);
-                    if (hasDice() && target != null) {
+                    if (!hasDice() || target == null || target == BoardTile.this) return;
+
+                    if (target.hasDice()) {
+                        // 기존 동작: 주사위가 있는 칸에 놓으면 합성 요청
                         board.requestMerge(BoardTile.this, target);
+                    } else if (currentSlowDice != null) {
+                        // 새 동작: SlowDice만 빈 칸으로 드래그 이동 가능
+                        board.requestMoveSlowDice(BoardTile.this, target);
                     }
                 }
             };

@@ -108,7 +108,24 @@ final class DiceGame {
         field.cells[to] = new Dice(a.type, a.level + 1);
         return ActionResult.ok();
     }
+//
+ // SLOW 주사위만 빈 칸으로 이동
+    ActionResult move(int id, int from, int to) {
+        PlayerField field = player(id);
+        if (field == null) return ActionResult.error("PLAYER_NOT_IN_GAME");
+        if (from < 0 || from >= FIELD_SIZE || to < 0 || to >= FIELD_SIZE || from == to)
+            return ActionResult.error("INVALID_CELL");
+        Dice source = field.cells[from];
+        Dice target = field.cells[to];
+        if (source == null) return ActionResult.error("EMPTY_CELL");
+        if (!"SLOW".equals(source.type)) return ActionResult.error("NOT_MOVABLE_DICE");
+        if (target != null) return ActionResult.error("TARGET_NOT_EMPTY");
 
+        field.cells[from] = null;
+        field.cells[to] = source;
+        return ActionResult.ok();
+    }
+    
     // 주사위 종류별 강화
     ActionResult upgrade(int id, String type) {
         PlayerField field = player(id);

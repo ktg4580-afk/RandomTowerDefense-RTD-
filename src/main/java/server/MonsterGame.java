@@ -3,39 +3,49 @@ package server;
 import common.Protocol;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Random;
 
 final class MonsterGame {
-    static final int INITIAL_HP = 20;
+    static final int INITIAL_HP = 3;
     static final int ELITE_COST = 40;
     static final int ELITE_COOLDOWN_TICKS = 10;
     static final int WAVE_TICKS = 15;
     static final int SPAWN_TICKS = 3;
     static final int PATH_LENGTH = Protocol.MONSTER_PATH_LENGTH;
     static final int KILL_REWARD = 5;
-    static final String[] ELITE_TYPES = {"TANK", "SPRINTER", "SHIELDED"};
+    static final String ELITE_TYPE = "ELITE";
+    static final double BASIC_SPEED = 1.0;
+    static final double ELITE_SPEED = 0.45; // 일반 몹(1.0)보다 느린 이동속도
+    /** 원형 범위(오라)로만 공격하는 주사위의 서버 타입 이름. DiceGame.TYPES 안의 이름과 같아야 한다. */
+    static final String AURA_TYPE = "SLOW";
 
     static final class Monster {
         final int id;
         final String type;
         int hp;
         final int maxHp;
-        int position;
-        final int speed;
+        double position;
+        final double speed;
         final boolean elite;
 
-        Monster(int id, String type, int hp, int speed, boolean elite) {
+        Monster(int id, String type, int hp, double speed, boolean elite) {
             this.id = id;
             this.type = type;
             this.hp = hp;
             this.maxHp = hp;
+            this.position = 0.0;
             this.speed = speed;
             this.elite = elite;
         }
 
-        String encode() { return id + ":" + type + ":" + hp + ":" + maxHp + ":" + position; }
+        String encode() {
+            return String.format(Locale.US, "%d:%s:%d:%d:%.2f", id, type, hp, maxHp, position);
+        }
     }
 
     private record Attack(Monster target, int damage, int diceMask) {}
@@ -46,6 +56,8 @@ final class MonsterGame {
         final List<Monster> monsters = new ArrayList<>();
         int eliteCooldown = 0;
         private Attack pendingAttack;
+        /** 이번 틱에 (몬스터 id, 주사위 레벨)별로 이미 적용한 오라 피해 횟수. */
+        private final Map<String, Integer> auraHits = new HashMap<>();
         Lane(int playerId) { this.playerId = playerId; }
     }
 
@@ -80,7 +92,11 @@ final class MonsterGame {
     boolean finished() { return finished; }
     int winnerId() { return winnerId; }
 
-    // 상대 필드에 엘리트 소환
+    private int basicMonsterHp() {
+        return 5 + (wave - 1) * 2;
+    }
+
+    // 상대 필드에 엘리트 소환 (체력: 일반 몹의 3배, 이동속도: 느림)
     DiceGame.ActionResult eliteSummon(int senderId) {
         Lane sender = lane(senderId);
         if (sender == null) return DiceGame.ActionResult.error("PLAYER_NOT_IN_GAME");
@@ -91,10 +107,8 @@ final class MonsterGame {
         payer.sp -= ELITE_COST;
         sender.eliteCooldown = ELITE_COOLDOWN_TICKS;
         Lane opponent = sender == first ? second : first;
-        String type = ELITE_TYPES[random.nextInt(ELITE_TYPES.length)];
-        int hp = type.equals("TANK") ? 16 : type.equals("SHIELDED") ? 12 : 8;
-        int speed = type.equals("SPRINTER") ? 2 : 1;
-        opponent.monsters.add(new Monster(nextMonsterId++, type, hp, speed, true));
+        int eliteHp = basicMonsterHp() * 3;
+        opponent.monsters.add(new Monster(nextMonsterId++, ELITE_TYPE, eliteHp, ELITE_SPEED, true));
         return DiceGame.ActionResult.ok();
     }
 
@@ -102,6 +116,8 @@ final class MonsterGame {
     void tick() {
         if (finished) return;
         tick++;
+        first.auraHits.clear();
+        second.auraHits.clear();
         if ((tick - 1) % WAVE_TICKS == 0 && tick > 1) wave++;
         if ((tick - 1) % SPAWN_TICKS == 0) {
             spawnBasic(first);
@@ -123,7 +139,7 @@ final class MonsterGame {
     }
 
     private void spawnBasic(Lane lane) {
-        lane.monsters.add(new Monster(nextMonsterId++, "BASIC", 5 + (wave - 1) * 2, 1, false));
+        lane.monsters.add(new Monster(nextMonsterId++, "BASIC", basicMonsterHp(), BASIC_SPEED, false));
     }
 
     private void queueAttack(Lane lane) {
@@ -139,6 +155,8 @@ final class MonsterGame {
         for (int cell = 0; cell < field.cells.length; cell++) {
             DiceGame.Dice dice = field.cells[cell];
             if (dice == null) continue;
+            // 범위 주사위는 총알을 쏘지 않는다. 피해는 auraHit()에서 범위 안 몬스터에게만 준다.
+            if (AURA_TYPE.equals(dice.type)) continue;
             diceMask |= 1 << cell;
             int base = dice.type.equals("RAPID") ? 2 : 1;
             damage += base * dice.level;
@@ -156,11 +174,57 @@ final class MonsterGame {
         if (attack == null) return;
 
         Monster target = attack.target();
+        // 오라 피해로 이미 죽은 몬스터면 넘어간다 (보상 중복 지급 방지).
+        if (!lane.monsters.contains(target)) return;
         target.hp -= attack.damage();
         if (target.hp <= 0) {
             lane.monsters.remove(target);
             diceGame.player(lane.playerId).sp += target.elite ? KILL_REWARD * 3 : KILL_REWARD;
         }
+    }
+
+    /**
+     * 범위 주사위(오라) 피해. 클라이언트가 "이 레벨의 범위 주사위 원 안에 있는 몬스터 id"를 알려 주면
+     * 서버가 주사위 보유 여부를 확인하고 피해량을 직접 계산해 적용한다.
+     * 주사위 1개는 같은 몬스터를 1틱(1초)에 한 번만 때린다.
+     * @return 몬스터 상태가 바뀌었으면 true
+     */
+    boolean auraHit(int playerId, int level, List<Integer> monsterIds) {
+        Lane lane = lane(playerId);
+        if (lane == null || finished) return false;
+        DiceGame.PlayerField field = diceGame.player(playerId);
+        if (field == null) return false;
+
+        int diceCount = 0;
+        for (DiceGame.Dice dice : field.cells) {
+            if (dice != null && AURA_TYPE.equals(dice.type) && dice.level == level) diceCount++;
+        }
+        if (diceCount == 0) return false;
+
+        int damage = level;
+        for (int i = 0; i < DiceGame.TYPES.length; i++) {
+            if (DiceGame.TYPES[i].equals(AURA_TYPE)) damage += field.upgrades[i];
+        }
+
+        boolean changed = false;
+        for (int monsterId : monsterIds) {
+            Monster target = null;
+            for (Monster monster : lane.monsters) {
+                if (monster.id == monsterId) { target = monster; break; }
+            }
+            if (target == null) continue;
+            String key = monsterId + ":" + level;
+            int used = lane.auraHits.getOrDefault(key, 0);
+            if (used >= diceCount) continue;
+            lane.auraHits.put(key, used + 1);
+            target.hp -= damage;
+            changed = true;
+            if (target.hp <= 0) {
+                lane.monsters.remove(target);
+                field.sp += target.elite ? KILL_REWARD * 3 : KILL_REWARD;
+            }
+        }
+        return changed;
     }
 
     List<String> attackEvents() {
