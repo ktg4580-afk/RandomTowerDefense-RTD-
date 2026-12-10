@@ -4,20 +4,37 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.awt.geom.Point2D;
 import java.awt.image.BufferedImage;
 
 public abstract class Dice {
     protected ImageIcon diceIcon;
     protected Timer attackTimer;
-    protected BulletLayerPanel bulletLayer; 
+    protected BulletLayerPanel bulletLayer;
     protected Board.BoardTile hostTile;
     protected int level = 1;
 
+    // 범위 공격 설정 (기본값: 단일 공격)
+    protected boolean areaAttack = false;
+    protected double areaRadius = 0.0;
+
     public Dice(BulletLayerPanel bulletLayer, Board.BoardTile tile, int intervalMs, int level) {
+        this(bulletLayer, null, tile, intervalMs, level);
+    }
+
+    public Dice(
+            BulletLayerPanel bulletLayer,
+            MainBackgroundPanel backgroundPanel,
+            Board.BoardTile tile,
+            int intervalMs,
+            int level
+    ) {
         this.bulletLayer = bulletLayer;
         this.hostTile = tile;
         this.level = Math.max(1, Math.min(5, level));
         updateDiceImage();
+
+        if (backgroundPanel != null) return;
 
         attackTimer = new Timer(intervalMs, new ActionListener() {
             @Override
@@ -37,20 +54,39 @@ public abstract class Dice {
         return false;
     }
 
-    // 자식 클래스마다 이미지 경로 규칙이 다르므로 추상 메서드로 정의
     protected abstract void updateDiceImage();
 
+    protected Point2D.Double getLaunchPoint() {
+        if (hostTile == null || bulletLayer == null) return null;
+        Point tileLoc = SwingUtilities.convertPoint(
+                hostTile,
+                hostTile.getWidth() / 2,
+                hostTile.getHeight() / 2,
+                bulletLayer
+        );
+        return new Point2D.Double(tileLoc.x, tileLoc.y);
+    }
+
+    /**
+     * 원형 범위 공격의 기본 목표 지점.
+     * 몬스터 위치 연동 전까지는 전방(위쪽) 일정 거리 지점을 타겟으로 잡으며,
+     * 추후 몬스터 좌표를 넘겨주도록 오버라이드하거나 교체할 수 있습니다.
+     */
+    protected Point2D.Double resolveAreaTargetPoint(Point2D.Double start) {
+        double rangeY = 180.0;
+        return new Point2D.Double(start.x, Math.max(20.0, start.y - rangeY));
+    }
+
     protected void shootBullet() {
-        if (hostTile == null || bulletLayer == null) return;
+        Point2D.Double start = getLaunchPoint();
+        if (start == null) return;
 
-        Point tileScreenLoc = SwingUtilities.convertPoint(hostTile, hostTile.getWidth() / 2, hostTile.getHeight() / 2, bulletLayer);
-        
-        double startX = tileScreenLoc.x;
-        double startY = tileScreenLoc.y;
-        double targetX = startX;
-        double targetY = 0; 
-
-        bulletLayer.addBullet(startX, startY, targetX, targetY);
+        if (areaAttack && areaRadius > 0) {
+            Point2D.Double target = resolveAreaTargetPoint(start);
+            bulletLayer.addAreaBullet(start.x, start.y, target.x, target.y, areaRadius, this.level);
+        } else {
+            bulletLayer.addBullet(start.x, start.y, start.x, 0);
+        }
     }
 
     public void stopAttack() {

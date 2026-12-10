@@ -158,7 +158,7 @@ public class StartScreen extends JFrame {
             dispose();
 
         } else if (line.startsWith(Protocol.JOIN_FAIL + " ") || line.startsWith(Protocol.ERROR + " ")) {
-            SwingUtilities.invokeLater(() -> {
+            SwingUtilities.invokeLater(() -> { 
                 JOptionPane.showMessageDialog(this, "서버 알림: " + line);
                 appendLog("에러/거절: " + line);
                 connectBtn.setEnabled(true);

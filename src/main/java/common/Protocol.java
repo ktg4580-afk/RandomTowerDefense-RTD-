@@ -1,6 +1,5 @@
 package common;
 
-/** 한 줄에 명령 1개, UTF-8, 공백으로 명령/인자를 구분합니다. */
 public final class Protocol {
     private Protocol() { }
     public static final String JOIN = "/JOIN";
@@ -26,9 +25,15 @@ public final class Protocol {
     public static final String READY_STATE = "/READY_STATE";
     public static final String SUMMON = "/SUMMON";
     public static final String MERGE = "/MERGE";
+    /** 클라이언트 -> 서버: 범위 주사위를 빈 칸으로 이동. "/MOVE <from 칸> <to 칸>" */
+    public static final String MOVE = "/MOVE";
     public static final String UPGRADE = "/UPGRADE";
     public static final String DICE_STATE = "/DICE_STATE";
     public static final String ELITE_SUMMON = "/ELITE_SUMMON";
+    public static final String ATTACK = "/ATTACK";
+    /** 클라이언트 -> 서버: 범위 주사위 원 안의 몬스터 보고. "/AURA_HIT <주사위 레벨> <몬스터 id>..." */
+    public static final String AURA_HIT = "/AURA_HIT";
+    public static final int GAME_TICK_MS = 1000;
     public static final String MONSTER_STATE = "/MONSTER_STATE";
     public static final int MONSTER_PATH_LENGTH = 12;
     public static final String GAME_OVER = "/GAME_OVER";

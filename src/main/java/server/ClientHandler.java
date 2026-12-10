@@ -48,9 +48,11 @@ final class ClientHandler implements Runnable {
                 else if (line.equals(Protocol.SUMMON)) server.summon(this);
                 else if (line.equals(Protocol.ELITE_SUMMON)) server.eliteSummon(this);
                 else if (line.startsWith(Protocol.MERGE + " ")) server.merge(this, line.substring(Protocol.MERGE.length() + 1).strip());
+                else if (line.startsWith(Protocol.MOVE + " ")) server.move(this, line.substring(Protocol.MOVE.length() + 1).strip());
                 else if (line.startsWith(Protocol.UPGRADE + " ")) server.upgrade(this, line.substring(Protocol.UPGRADE.length() + 1).strip());
+                else if (line.startsWith(Protocol.AURA_HIT + " ")) server.auraHit(this, line.substring(Protocol.AURA_HIT.length() + 1).strip());
                 else if (line.startsWith(Protocol.CHAT + " ")) server.chat(this, line.substring(Protocol.CHAT.length() + 1));
-                else send(Protocol.ERROR + " UNKNOWN_COMMAND");
+                else send(Protocol.ERROR + " UNKNOWN_COMMAND"); 
             }
         } catch (IOException e) {
             System.out.println("[SERVER] Connection closed: " + e.getMessage());

@@ -34,7 +34,7 @@ public final class GameServer {
     private void serve(int port) throws IOException {
         try (ServerSocket server = new ServerSocket(port)) {
             System.out.println("[SERVER] Listening on port " + port);
-            gameClock.scheduleAtFixedRate(this::tickMonsters, 1, 1, TimeUnit.SECONDS);
+            gameClock.scheduleAtFixedRate(this::tickMonsters, Protocol.GAME_TICK_MS, Protocol.GAME_TICK_MS, TimeUnit.MILLISECONDS);
             while (true) {
                 Socket socket = server.accept();
                 new Thread(new ClientHandler(this, socket), "client-handler").start();
@@ -42,6 +42,8 @@ public final class GameServer {
         }
     }
 
+    
+    
     // 플레이어 등록
     boolean join(ClientHandler client, String name) {
         synchronized (lock) {
@@ -235,6 +237,7 @@ public final class GameServer {
                 }
                 broadcastMonsterState(room);
                 broadcastDiceState(room);
+                for (String event : room.monsters.attackEvents()) broadcast(room, event);
                 if (room.monsters.finished()) {
                     broadcast(room, Protocol.GAME_OVER + " " + room.monsters.winnerId());
                     room.started = false;
@@ -243,6 +246,29 @@ public final class GameServer {
                     for (ClientHandler member : room.members) member.setReady(false);
                     roomState(room);
                 }
+            }
+        }
+    }
+
+    // 범위 주사위(오라) 피해 보고: "<주사위 레벨> <몬스터 id> <몬스터 id> ..."
+    // 주사위가 방금 합성/이동됐거나 게임이 끝난 뒤 늦게 온 보고는 오류 없이 무시한다.
+    void auraHit(ClientHandler client, String input) {
+        synchronized (lock) {
+            GameRoom room = client.getRoom();
+            if (room == null || !room.started || room.monsters == null) return;
+            String[] tokens = input.trim().split("\\s+");
+            if (tokens.length < 2 || tokens.length > 65) return;
+            int level;
+            List<Integer> monsterIds = new ArrayList<>(tokens.length - 1);
+            try {
+                level = Integer.parseInt(tokens[0]);
+                for (int i = 1; i < tokens.length; i++) monsterIds.add(Integer.parseInt(tokens[i]));
+            } catch (NumberFormatException e) {
+                return;
+            }
+            if (room.monsters.auraHit(client.getId(), level, monsterIds)) {
+                broadcastMonsterState(room);
+                broadcastDiceState(room);
             }
         }
     }
@@ -259,6 +285,27 @@ public final class GameServer {
         }
     }
 
+    void move(ClientHandler client, String input) {
+        synchronized (lock) {
+            GameRoom room = playingRoom(client);
+            if (room == null) return;
+            String[] tokens = input.trim().split("\\s+");
+            if (tokens.length != 2) {
+                client.send(Protocol.ERROR + " INVALID_ARGUMENTS");
+                return;
+            }
+            int from, to;
+            try {
+                from = Integer.parseInt(tokens[0]);
+                to = Integer.parseInt(tokens[1]);
+            } catch (NumberFormatException e) {
+                client.send(Protocol.ERROR + " INVALID_ARGUMENTS");
+                return;
+            }
+            sendAction(room, client, room.game.move(client.getId(), from, to));
+        }
+    }
+    
     void leave(ClientHandler client) {
         synchronized (lock) {
             if (players.remove(client)) {
@@ -268,7 +315,7 @@ public final class GameServer {
         }
     }
 
-    private boolean registered(ClientHandler client) {
+    private boolean registered(ClientHandler client) { 
         if (players.contains(client)) return true;
         client.send(Protocol.ERROR + " NOT_JOINED");
         return false;
@@ -288,7 +335,6 @@ public final class GameServer {
         }
         if (room.host == client) room.host = room.members.get(0);
         if (room.started) {
-
             room.started = false;
             room.game = null;
             room.monsters = null;

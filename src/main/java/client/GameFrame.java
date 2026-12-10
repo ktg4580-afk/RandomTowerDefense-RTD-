@@ -5,13 +5,38 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
+import java.io.File;
+import java.net.URL;
+import java.util.List;
 
 public class GameFrame extends JFrame {
+    private static final int MAX_HEARTS = 3;
+    private static final int HEART_SIZE = 44;
+    private static final int STAGE_COUNT = 9;
+    private static final int STAGE_ICON_SIZE = 32;
+    private static final int STAGE_ICON_GAP = 4;
+    private static final int ELITE_SUMMON_COST = 40;
 
+    private DragLayerPanel dragLayer;
     private MainBackgroundPanel mainBgPanel;
     private Board topBoard;
     private Board bottomBoard;
     private BulletLayerPanel bulletLayer;
+
+    private final JLabel[] enemyHeartLabels = new JLabel[MAX_HEARTS];
+    private final JLabel[] myHeartLabels = new JLabel[MAX_HEARTS];
+    private ImageIcon heartFullIcon;
+    private ImageIcon heartEmptyIcon;
+
+    private JPanel stageBarPanel;
+    private final JLabel[] stageLabels = new JLabel[STAGE_COUNT];
+    private final ImageIcon[] stageIcons = new ImageIcon[STAGE_COUNT];
+    private int currentStageLevel = 1;
+
+    private int myHearts = MAX_HEARTS;
+    private int enemyHearts = MAX_HEARTS;
 
     // 타이머 및 SP 관련 변수
     private JLabel timerLabel;
@@ -29,6 +54,9 @@ public class GameFrame extends JFrame {
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setLocationRelativeTo(null);
 
+        loadHeartIcons();
+        loadStageIcons();
+
         // 서버 메시지 수신 리스너 등록
         NetworkClient.getInstance()
                 .setMessageListener(this::handleServerMessage);
@@ -42,48 +70,92 @@ public class GameFrame extends JFrame {
 
         bulletLayer = new BulletLayerPanel();
         bulletLayer.setBounds(0, 0, 500, 880);
+        // 범위 주사위(SlowDice)의 원 안에 들어온 몬스터를 서버에 알린다.
+        bulletLayer.setAuraDamageListener(this::reportAuraHit);
 
-        // 위쪽 보드: 상대방
+        dragLayer = new DragLayerPanel();
+        dragLayer.setBounds(0, 0, 500, 880);
+
+        // 위쪽 보드: 상대방 + 위쪽 가운데 하트 3개
         topBoard = new Board(false);
         topBoard.setBulletLayer(bulletLayer);
+        topBoard.setBackgroundPanel(mainBgPanel, false);
 
-        // 아래쪽 보드: 나
+        JPanel topAreaPanel = new JPanel(new BorderLayout(0, 6));
+        topAreaPanel.setOpaque(false);
+        topAreaPanel.add(createHeartRowPanel(enemyHeartLabels), BorderLayout.NORTH);
+        topAreaPanel.add(topBoard, BorderLayout.CENTER);
+
+        // 아래쪽 보드: 나 + 아래쪽 가운데 하트 3개 + 소환/엘리트 소환 버튼
         bottomBoard = new Board(true);
         bottomBoard.setBulletLayer(bulletLayer);
-
-        // 내 보드 + 소환 버튼 패널
-        JPanel bottomAreaPanel = new JPanel(new BorderLayout());
-        bottomAreaPanel.setOpaque(false);
+        bottomBoard.setDragLayer(dragLayer);
+        bottomBoard.setBackgroundPanel(mainBgPanel, true);
 
         JButton summonBtn = new JButton("소환");
-        summonBtn.setFont(new Font("SansSerif", Font.BOLD, 16));
-        summonBtn.setPreferredSize(new Dimension(120, 40));
+        summonBtn.setFont(new Font("SansSerif", Font.BOLD, 15));
+        summonBtn.setPreferredSize(new Dimension(110, 40));
 
-        JPanel btnPanel = new JPanel();
+        JButton eliteSummonBtn = new JButton("엘리트 소환 (" + ELITE_SUMMON_COST + ")");
+        eliteSummonBtn.setFont(new Font("SansSerif", Font.BOLD, 14));
+        eliteSummonBtn.setPreferredSize(new Dimension(150, 40));
+
+        JPanel btnPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 0));
         btnPanel.setOpaque(false);
         btnPanel.add(summonBtn);
+        btnPanel.add(eliteSummonBtn);
 
         // 실제 소환과 SP 차감은 서버에서 처리
         summonBtn.addActionListener(e ->
                 NetworkClient.getInstance().send(Protocol.SUMMON)
         );
+        eliteSummonBtn.addActionListener(e ->
+                NetworkClient.getInstance().send(Protocol.ELITE_SUMMON)
+        );
 
+        JPanel myHeartsPanel = createHeartRowPanel(myHeartLabels);
+
+        JPanel bottomFooterPanel = new JPanel();
+        bottomFooterPanel.setLayout(new BoxLayout(bottomFooterPanel, BoxLayout.Y_AXIS));
+        bottomFooterPanel.setOpaque(false);
+        myHeartsPanel.setAlignmentX(Component.CENTER_ALIGNMENT);
+        btnPanel.setAlignmentX(Component.CENTER_ALIGNMENT);
+        bottomFooterPanel.add(myHeartsPanel);
+        bottomFooterPanel.add(Box.createVerticalStrut(4));
+        bottomFooterPanel.add(btnPanel);
+
+        JPanel bottomAreaPanel = new JPanel(new BorderLayout(0, 6));
+        bottomAreaPanel.setOpaque(false);
         bottomAreaPanel.add(bottomBoard, BorderLayout.CENTER);
-        bottomAreaPanel.add(btnPanel, BorderLayout.SOUTH);
+        bottomAreaPanel.add(bottomFooterPanel, BorderLayout.SOUTH);
 
         // 배경 패널에 보드 배치
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.gridx = 0;
-        gbc.insets = new Insets(80, 0, 80, 0);
+        gbc.insets = new Insets(65, 0, 65, 0);
 
         gbc.gridy = 0;
-        mainBgPanel.add(topBoard, gbc);
+        mainBgPanel.add(topAreaPanel, gbc);
 
         gbc.gridy = 1;
         mainBgPanel.add(bottomAreaPanel, gbc);
 
         layeredPane.add(mainBgPanel, JLayeredPane.DEFAULT_LAYER);
         layeredPane.add(bulletLayer, JLayeredPane.PALETTE_LAYER);
+        layeredPane.add(dragLayer, JLayeredPane.DRAG_LAYER);
+
+        // 화면 최상단 가운데 1~9 스테이지 캐릭터 표시 바
+        stageBarPanel = createStageBarPanel();
+        layeredPane.add(stageBarPanel, JLayeredPane.MODAL_LAYER);
+        setStageLevel(1);
+        layoutStageBar(layeredPane);
+
+        layeredPane.addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent e) {
+                layoutStageBar(layeredPane);
+            }
+        });
 
         // 우측 상단 시간 표시
         timerLabel = new JLabel("00:00", JLabel.RIGHT);
@@ -120,6 +192,125 @@ public class GameFrame extends JFrame {
         setVisible(true);
     }
 
+    private void loadStageIcons() {
+        for (int i = 0; i < STAGE_COUNT; i++) {
+            String path = "images/hud_character_" + (i + 1) + ".png";
+            stageIcons[i] = loadScaledIcon(path, STAGE_ICON_SIZE);
+        }
+    }
+
+    private JPanel createStageBarPanel() {
+        JPanel panel = new JPanel(new FlowLayout(FlowLayout.CENTER, STAGE_ICON_GAP, 2));
+        panel.setOpaque(false);
+        for (int i = 0; i < STAGE_COUNT; i++) {
+            JLabel label = new JLabel(stageIcons[i]);
+            label.setHorizontalAlignment(JLabel.CENTER);
+            label.setVerticalAlignment(JLabel.CENTER);
+            label.setPreferredSize(new Dimension(STAGE_ICON_SIZE, STAGE_ICON_SIZE + 6));
+            stageLabels[i] = label;
+            panel.add(label);
+        }
+        return panel;
+    }
+
+    private void layoutStageBar(JLayeredPane layeredPane) {
+        if (stageBarPanel == null) return;
+        int totalWidth = STAGE_COUNT * STAGE_ICON_SIZE + (STAGE_COUNT - 1) * STAGE_ICON_GAP + 16;
+        int totalHeight = STAGE_ICON_SIZE + 10;
+        int containerWidth = layeredPane.getWidth() > 0 ? layeredPane.getWidth() : getWidth();
+        int x = Math.max(0, (containerWidth - totalWidth) / 2);
+        int y = 6;
+        stageBarPanel.setBounds(x, y, totalWidth, totalHeight);
+        stageBarPanel.revalidate();
+        stageBarPanel.repaint();
+    }
+
+    public void setStageLevel(int stageLevel) {
+        int clamped = Math.max(1, Math.min(STAGE_COUNT, stageLevel));
+        currentStageLevel = clamped;
+        SwingUtilities.invokeLater(() -> {
+            for (int i = 0; i < STAGE_COUNT; i++) {
+                boolean active = (i + 1) == clamped;
+                stageLabels[i].setBorder(null);
+                stageLabels[i].setVerticalAlignment(active ? JLabel.TOP : JLabel.BOTTOM);
+            }
+            if (stageBarPanel != null) {
+                stageBarPanel.revalidate();
+                stageBarPanel.repaint();
+            }
+        });
+    }
+
+    private void loadHeartIcons() {
+        heartFullIcon = loadScaledIcon("images/hud_heart.png", HEART_SIZE);
+        heartEmptyIcon = loadScaledIcon("images/hud_heart_empty.png", HEART_SIZE);
+    }
+
+    private ImageIcon loadScaledIcon(String path, int size) {
+        ImageIcon raw = null;
+        URL resourceUrl = GameFrame.class.getResource("/" + path);
+        if (resourceUrl != null) {
+            raw = new ImageIcon(resourceUrl);
+        } else {
+            File file = new File(path);
+            if (file.isFile()) {
+                raw = new ImageIcon(file.getAbsolutePath());
+            }
+        }
+        if (raw == null || raw.getIconWidth() <= 0 || raw.getIconHeight() <= 0) {
+            System.out.println("[GameFrame] 이미지 로딩 실패: " + path);
+            return new ImageIcon();
+        }
+        Image scaled = raw.getImage().getScaledInstance(size, size, Image.SCALE_SMOOTH);
+        return new ImageIcon(scaled);
+    }
+
+    private JPanel createHeartRowPanel(JLabel[] targetLabels) {
+        JPanel row = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 0));
+        row.setOpaque(false);
+        for (int i = 0; i < MAX_HEARTS; i++) {
+            JLabel label = new JLabel(heartFullIcon);
+            targetLabels[i] = label;
+            row.add(label);
+        }
+        return row;
+    }
+
+    public void setHearts(boolean isMine, int remainingHearts) {
+        int clamped = Math.max(0, Math.min(MAX_HEARTS, remainingHearts));
+        if (isMine) {
+            myHearts = clamped;
+        } else {
+            enemyHearts = clamped;
+        }
+        JLabel[] labels = isMine ? myHeartLabels : enemyHeartLabels;
+        SwingUtilities.invokeLater(() -> {
+            // 왼쪽부터 clamped 개수만큼 빨간 하트, 오른쪽부터 순서대로 빈 하트(hud_heart_empty.png)로 표시
+            for (int i = 0; i < MAX_HEARTS; i++) {
+                labels[i].setIcon(i < clamped ? heartFullIcon : heartEmptyIcon);
+            }
+            if (labels[0].getParent() != null) {
+                labels[0].getParent().revalidate();
+                labels[0].getParent().repaint();
+            }
+        });
+    }
+
+    /**
+     * SlowDice가 주기적으로 호출한다. 주사위의 현재 칸 중심(cx, cy)과 반지름으로
+     * 원 안에 있는 내 길의 몬스터를 찾아 서버에 보고한다. 피해량 계산과 적용은 서버가 한다.
+     * 주사위를 다른 칸으로 옮기면 중심이 바뀌므로 맞는 몬스터도 달라진다.
+     */
+    private void reportAuraHit(int diceId, double cx, double cy, double radius, int diceLevel) {
+        // 위쪽(상대) 보드의 주사위는 상대 클라이언트가 보고한다.
+        if (cy < bulletLayer.getHeight() / 2.0) return;
+        List<Integer> ids = mainBgPanel.monstersInCircle(true, cx, cy, radius);
+        if (ids.isEmpty()) return;
+        StringBuilder message = new StringBuilder(Protocol.AURA_HIT).append(' ').append(diceLevel);
+        for (int id : ids) message.append(' ').append(id);
+        NetworkClient.getInstance().send(message.toString());
+    }
+
     private void updateSpLabel() {
         // 소환 비용 표시 제거: 현재 보유 SP만 표시
         spLabel.setText("SP: " + mySp);
@@ -140,14 +331,52 @@ public class GameFrame extends JFrame {
             );
 
         } else if (line.startsWith(Protocol.MONSTER_STATE + " ")) {
-            mainBgPanel.applyMonsterState(line, NetworkClient.getInstance().getMyPlayerId());
+            String[] fields = line.split("\\s+", 6);
+            if (fields.length < 6) return;
+            try {
+                int lanePlayerId = Integer.parseInt(fields[1]);
+                int laneHp = Integer.parseInt(fields[2]);
+                int wave = Integer.parseInt(fields[3]);
+                int tick = Integer.parseInt(fields[4]);
+                int myId = NetworkClient.getInstance().getMyPlayerId();
+
+                bulletLayer.finishAttacks(lanePlayerId, tick);
+                mainBgPanel.applyMonsterState(line, myId);
+                setHearts(lanePlayerId == myId, laneHp);
+                setStageLevel(wave);
+            } catch (NumberFormatException ignored) {
+                // 잘못된 몬스터 상태는 무시한다.
+            }
+        } else if (line.startsWith(Protocol.ATTACK + " ")) {
+            String[] fields = line.split("\\s+");
+            if (fields.length != 5) return;
+            try {
+                int playerId = Integer.parseInt(fields[1]);
+                Board board = playerId == NetworkClient.getInstance().getMyPlayerId() ? bottomBoard : topBoard;
+                board.animateAttack(playerId, Integer.parseInt(fields[2]),
+                        Integer.parseInt(fields[3]), Integer.parseInt(fields[4]));
+            } catch (NumberFormatException ignored) {
+                // 잘못된 공격 알림은 표시하지 않는다.
+            }
         } else if (line.startsWith(Protocol.ERROR + " ")) {
             String errMsg = line.substring(
                     Protocol.ERROR.length() + 1
             ).strip();
 
+            if ("GAME_INTERRUPTED".equals(errMsg)) bulletLayer.clearAttacks();
+
             if ("EMPTY_CELL".equals(errMsg)) {
                 System.out.println("[무시됨] 빈 칸 이동 불가");
+                return;
+            }
+
+            if ("ELITE_COOLDOWN".equals(errMsg)) {
+                SwingUtilities.invokeLater(() ->
+                        JOptionPane.showMessageDialog(
+                                this,
+                                "엘리트 소환 쿨타임 중입니다."
+                        )
+                );
                 return;
             }
 
