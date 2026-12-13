@@ -125,7 +125,7 @@ def main():
             if target is not None:
                 break
         assert target is not None, "Elite never appeared on opponent lane"
-        assert target[2:4] == ["15", "15"], target
+        assert target[2:4] == ["27", "27"], target
         assert not any(":ELITE:" in value for value in state_parts(a, 1)[7:])
         print("PASS: elite request deducts sender SP and appears on opponent lane")
 

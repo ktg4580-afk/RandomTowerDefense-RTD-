@@ -14,7 +14,8 @@ final class MonsterGame {
     static final int INITIAL_HP = 3;
     static final int ELITE_COST = 40;
     static final int ELITE_COOLDOWN_TICKS = 10;
-    static final int WAVE_TICKS = 15;
+    private static final int FIRST_WAVE_KILLS = 20;
+    private static final int EXTRA_KILLS_PER_WAVE = 10;
     static final int PATH_LENGTH = Protocol.MONSTER_PATH_LENGTH;
     static final int KILL_REWARD = 5;
     static final String ELITE_TYPE = "ELITE";
@@ -22,18 +23,18 @@ final class MonsterGame {
     /** 원형 범위(오라)로만 공격하는 주사위의 서버 타입 이름. DiceGame.TYPES 안의 이름과 같아야 한다. */
     static final String AURA_TYPE = "SLOW";
 
-    private record Wave(int basicHp, double basicSpeed, int spawnInterval) {}
+    private record Wave(int basicHp, double basicSpeed, int spawnIntervalMs) {}
 
     private static final List<Wave> WAVES = List.of(
-            new Wave(5, 1.00, 3),
-            new Wave(7, 1.05, 3),
-            new Wave(10, 1.10, 3),
-            new Wave(13, 1.15, 2),
-            new Wave(17, 1.25, 2),
-            new Wave(22, 1.35, 2),
-            new Wave(28, 1.45, 2),
-            new Wave(35, 1.55, 2),
-            new Wave(43, 1.65, 1)
+            new Wave(9, 1.00, 2400),
+            new Wave(13, 1.05, 2200),
+            new Wave(18, 1.10, 2000),
+            new Wave(24, 1.18, 1800),
+            new Wave(31, 1.26, 1600),
+            new Wave(39, 1.35, 1450),
+            new Wave(48, 1.45, 1300),
+            new Wave(58, 1.55, 1150),
+            new Wave(70, 1.65, 1000)
     );
 
     static final class Monster {
@@ -78,6 +79,9 @@ final class MonsterGame {
     private final Lane first;
     private final Lane second;
     private int tick;
+    private int wave = 1;
+    private int basicKillsThisWave;
+    private int nextSpawnMs;
     private int nextMonsterId = 1;
     private boolean finished;
     private int winnerId = -1;
@@ -98,7 +102,7 @@ final class MonsterGame {
         return null;
     }
 
-    int wave() { return Math.min(1 + Math.max(0, tick - 1) / WAVE_TICKS, WAVES.size()); }
+    int wave() { return wave; }
     int tickCount() { return tick; }
     boolean finished() { return finished; }
     int winnerId() { return winnerId; }
@@ -129,14 +133,9 @@ final class MonsterGame {
         tick++;
         first.auraHits.clear();
         second.auraHits.clear();
-        Wave rules = currentWave();
-        int tickInWave = (tick - 1) % WAVE_TICKS;
-        if (tickInWave % rules.spawnInterval() == 0) {
-            spawnBasic(first, rules);
-            spawnBasic(second, rules);
-        }
         resolveAttack(first);
         resolveAttack(second);
+        spawnWaveMonsters();
         advance(first);
         advance(second);
         if (first.eliteCooldown > 0) first.eliteCooldown--;
@@ -148,6 +147,28 @@ final class MonsterGame {
         }
         queueAttack(first);
         queueAttack(second);
+    }
+
+    private void spawnWaveMonsters() {
+        nextSpawnMs -= Protocol.GAME_TICK_MS;
+        if (nextSpawnMs >= 0) return;
+
+        Wave rules = currentWave();
+        spawnBasic(first, rules);
+        spawnBasic(second, rules);
+        nextSpawnMs += rules.spawnIntervalMs();
+    }
+
+    private void rewardKill(Lane lane, Monster monster) {
+        diceGame.player(lane.playerId).sp += monster.elite ? KILL_REWARD * 3 : KILL_REWARD;
+        if (monster.elite || wave == WAVES.size()) return;
+
+        int requiredKills = FIRST_WAVE_KILLS + (wave - 1) * EXTRA_KILLS_PER_WAVE;
+        if (++basicKillsThisWave == requiredKills) {
+            wave++;
+            basicKillsThisWave = 0;
+            nextSpawnMs = Math.min(nextSpawnMs, currentWave().spawnIntervalMs());
+        }
     }
 
     private void spawnBasic(Lane lane, Wave rules) {
@@ -191,7 +212,7 @@ final class MonsterGame {
         target.hp -= attack.damage();
         if (target.hp <= 0) {
             lane.monsters.remove(target);
-            diceGame.player(lane.playerId).sp += target.elite ? KILL_REWARD * 3 : KILL_REWARD;
+            rewardKill(lane, target);
         }
     }
 
@@ -233,7 +254,7 @@ final class MonsterGame {
             changed = true;
             if (target.hp <= 0) {
                 lane.monsters.remove(target);
-                field.sp += target.elite ? KILL_REWARD * 3 : KILL_REWARD;
+                rewardKill(lane, target);
             }
         }
         return changed;
