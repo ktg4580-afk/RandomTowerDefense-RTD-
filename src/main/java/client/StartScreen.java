@@ -21,7 +21,7 @@ public class StartScreen extends JFrame {
     }
 
     private final JTextField hostField = new JTextField("127.0.0.1", 10);
-    private final JTextField portField = new JTextField("5000", 5);
+    private final JTextField portField;
     private final JTextField nameField = new JTextField("Player", 8);
     private final JButton listButton = new JButton("방 목록 보기");
     private final JButton quickButton = new JButton("게임 시작 (빠른 입장)");
@@ -37,6 +37,11 @@ public class StartScreen extends JFrame {
     private boolean quickAfterConnect;
 
     public StartScreen() {
+        this("5000");
+    }
+
+    private StartScreen(String initialPort) {
+        portField = new JTextField(initialPort, 5);
         setTitle("Dice Clash - Start");
         setSize(700, 480);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
@@ -162,7 +167,14 @@ public class StartScreen extends JFrame {
             disconnected(line.endsWith(" DUPLICATE_NAME") ? "이미 사용 중인 이름입니다." : "서버 참가에 실패했습니다.");
         } else if (line.startsWith(Protocol.ERROR + " ")) {
             joining = false;
-            statusLabel.setText("방에 입장하지 못했습니다. 목록을 다시 불러옵니다.");
+            String message = switch (line.substring(Protocol.ERROR.length()).strip()) {
+                case "UNKNOWN_COMMAND" -> "이 서버는 해당 명령을 지원하지 않습니다. 서버 버전과 포트를 확인하세요.";
+                case "ROOM_FULL" -> "방이 가득 찼습니다. 다른 방을 선택하세요.";
+                case "GAME_ALREADY_STARTED" -> "이미 시작한 방입니다. 다른 방을 선택하세요.";
+                case "ROOM_NOT_FOUND" -> "방이 사라졌습니다. 다른 방을 선택하세요.";
+                default -> "방에 입장하지 못했습니다. 목록을 다시 불러옵니다.";
+            };
+            statusLabel.setText(message);
             network.send(Protocol.ROOM_LIST);
         }
         updateControls();
@@ -221,6 +233,7 @@ public class StartScreen extends JFrame {
     }
 
     public static void main(String[] args) {
-        SwingUtilities.invokeLater(() -> new StartScreen().setVisible(true));
+        String initialPort = args.length > 0 ? args[0] : "5000";
+        SwingUtilities.invokeLater(() -> new StartScreen(initialPort).setVisible(true));
     }
 }
