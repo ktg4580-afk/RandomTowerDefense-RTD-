@@ -11,6 +11,9 @@ public class NetworkClient {
     private static NetworkClient instance;
     private volatile PrintWriter out;
     private Consumer<String> messageListener;
+    private Runnable disconnectListener;
+    private String serverHost;
+    private int serverPort;
     private int myPlayerId;
     
  // NetworkClient.java 내부에 추가
@@ -33,10 +36,17 @@ public class NetworkClient {
         this.messageListener = listener;
     }
 
+    public void setDisconnectListener(Runnable listener) {
+        disconnectListener = listener;
+    }
+
+    String getServerHost() { return serverHost; }
+    int getServerPort() { return serverPort; }
+
     public int getMyPlayerId() { return myPlayerId; }
     public void setMyPlayerId(int id) { this.myPlayerId = id; }
 
-    public void connect(String host, int port, String nickname, Runnable onDisconnect) throws IOException {
+    public void connect(String host, int port, String nickname) throws IOException {
         Socket socket = new Socket(host, port);
         BufferedReader in;
         PrintWriter writer;
@@ -47,6 +57,8 @@ public class NetworkClient {
             socket.close();
             throw ex;
         }
+        serverHost = host;
+        serverPort = port;
         out = writer;
 
         // 서버 접속 직후 이름 등록 요청
@@ -67,7 +79,7 @@ public class NetworkClient {
                 SwingUtilities.invokeLater(() -> {
                     if (out != writer) return;
                     out = null;
-                    onDisconnect.run();
+                    if (disconnectListener != null) disconnectListener.run();
                 });
             }
         }, "network-reader").start();

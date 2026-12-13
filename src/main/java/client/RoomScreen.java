@@ -10,6 +10,9 @@ public class RoomScreen extends JFrame {
     private JLabel statusLabel;
     private JButton readyBtn;
     private JButton startBtn;
+    private JButton leaveBtn;
+    private boolean leaving;
+    private boolean canStart;
     private boolean isReady = false;
     private volatile boolean isTransitioning = false;
 
@@ -49,6 +52,7 @@ public class RoomScreen extends JFrame {
         readyBtn.setFocusPainted(false);
         readyBtn.setOpaque(true);
         readyBtn.setBorderPainted(false);
+        readyBtn.setVisible(false);
         readyBtn.addActionListener(e -> toggleReadyState());
 
         startBtn = new JButton("게임 시작");
@@ -59,11 +63,21 @@ public class RoomScreen extends JFrame {
         startBtn.setFocusPainted(false);
         startBtn.setOpaque(true);
         startBtn.setBorderPainted(false);
+        startBtn.setVisible(false);
         startBtn.setEnabled(false);
         startBtn.addActionListener(e -> NetworkClient.getInstance().send(Protocol.START_REQUEST));
 
+        leaveBtn = new JButton("로비로 돌아가기");
+        leaveBtn.setFont(new Font("SansSerif", Font.BOLD, 14));
+        leaveBtn.setPreferredSize(new Dimension(144, 45));
+        leaveBtn.addActionListener(e -> {
+            leaving = true;
+            updateActions();
+            NetworkClient.getInstance().send(Protocol.ROOM_LEAVE);
+        });
         bottomPanel.add(readyBtn);
         bottomPanel.add(startBtn);
+        bottomPanel.add(leaveBtn);
         mainPanel.add(bottomPanel, BorderLayout.SOUTH);
 
         addWindowListener(new WindowAdapter() {
@@ -88,14 +102,19 @@ public class RoomScreen extends JFrame {
 
         if (line.startsWith(Protocol.ROOM_STATE + " ")) {
             parseAndDisplayRoomState(line.substring(Protocol.ROOM_STATE.length() + 1).strip());
+        } else if (line.startsWith(Protocol.ROOM_LEFT + " ")) {
+            isTransitioning = true;
+            StartScreen.returnToLobby();
+            dispose();
         } else if (line.startsWith(Protocol.START + " ")) {
+            if (leaving) return;
             isTransitioning = true;
             new GameFrame();
             dispose();
         } else if (line.startsWith(Protocol.ERROR + " ")) {
-            SwingUtilities.invokeLater(() -> {
-                JOptionPane.showMessageDialog(this, "알림: " + line.substring(Protocol.ERROR.length() + 1));
-            });
+            leaving = false;
+            updateActions();
+            JOptionPane.showMessageDialog(this, "알림: " + line.substring(Protocol.ERROR.length() + 1));
         }
     }
 
@@ -104,7 +123,9 @@ public class RoomScreen extends JFrame {
         if (tokens.length < 3) return;
         String hostId = tokens[1];
         String myPlayerId = Integer.toString(NetworkClient.getInstance().getMyPlayerId());
-        Boolean myServerReady = null;
+        boolean amHost = hostId.equals(myPlayerId);
+        boolean guestReady = false;
+        int guestCount = 0;
 
         StringBuilder sb = new StringBuilder("<html><div style='text-align: center;'>");
         sb.append("<b>참가자 명단</b><br><br>");
@@ -117,27 +138,38 @@ public class RoomScreen extends JFrame {
             boolean ready = "READY".equals(member[1]);
             String nickname = member.length == 3 ? member[2]
                     : mine ? NetworkClient.getInstance().getMyNickname() : "플레이어 " + playerId;
-            if (mine) myServerReady = ready;
+            boolean host = playerId.equals(hostId);
+            if (mine) isReady = ready;
+            if (!host) {
+                guestCount++;
+                guestReady = ready;
+            }
 
             sb.append("• <b>").append(nickname);
             if (mine) sb.append(" (나)");
             sb.append("</b>");
-            if (playerId.equals(hostId)) sb.append(" <b><font color='#8A5200'>[방장]</font></b>");
-            sb.append(" : ").append(ready ? "<font color='green'><b>준비 완료</b></font>"
-                    : "<font color='gray'>대기 중</font>").append("<br>");
+            if (host) {
+                sb.append(" <b><font color='#8A5200'>[방장]</font></b>");
+            } else {
+                sb.append(" : ").append(ready ? "<font color='green'><b>준비 완료</b></font>"
+                        : "<font color='gray'>대기 중</font>");
+            }
+            sb.append("<br>");
         }
         sb.append("</div></html>");
 
-        final Boolean resolvedMyReady = myServerReady;
-        SwingUtilities.invokeLater(() -> {
-            if (isTransitioning) return;
-            statusLabel.setText(sb.toString());
-            startBtn.setEnabled(hostId.equals(myPlayerId));
-            if (resolvedMyReady != null) {
-                isReady = resolvedMyReady;
-                updateReadyButtonUI();
-            }
-        });
+        statusLabel.setText(sb.toString());
+        canStart = amHost && guestCount == 1 && guestReady && "WAITING".equals(tokens[2]);
+        readyBtn.setVisible(!amHost);
+        startBtn.setVisible(amHost);
+        updateReadyButtonUI();
+        updateActions();
+    }
+
+    private void updateActions() {
+        readyBtn.setEnabled(!leaving);
+        startBtn.setEnabled(!leaving && canStart);
+        leaveBtn.setEnabled(!leaving);
     }
 
     private void updateReadyButtonUI() {

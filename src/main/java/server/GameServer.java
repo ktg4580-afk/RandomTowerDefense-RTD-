@@ -154,7 +154,7 @@ public final class GameServer {
             if (room == null) { client.send(Protocol.ERROR + " NOT_IN_ROOM"); return; }
             if (room.started) { client.send(Protocol.ERROR + " GAME_ALREADY_STARTED"); return; }
             if (room.host != client) { client.send(Protocol.ERROR + " NOT_HOST"); return; }
-            if (room.members.size() != 2 || room.members.stream().anyMatch(p -> !p.isReady())) {
+            if (room.members.size() != 2 || room.members.stream().anyMatch(p -> p != room.host && !p.isReady())) {
                 client.send(Protocol.ERROR + " PLAYERS_NOT_READY"); return;
             }
             room.game = new DiceGame(room.members.get(0).getId(), room.members.get(1).getId());

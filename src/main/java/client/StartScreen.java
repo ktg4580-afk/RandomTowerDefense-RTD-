@@ -114,6 +114,31 @@ public class StartScreen extends JFrame {
         updateControls();
     }
 
+    static void returnToLobby() {
+        NetworkClient network = NetworkClient.getInstance();
+        StartScreen lobby = new StartScreen(Integer.toString(network.getServerPort()));
+        lobby.hostField.setText(network.getServerHost());
+        lobby.nameField.setText(network.getMyNickname());
+        lobby.bindNetworkListeners();
+        lobby.setVisible(true);
+        lobby.showRoomList();
+    }
+
+    private void bindNetworkListeners() {
+        network.setMessageListener(this::receive);
+        network.setDisconnectListener(() -> {
+            if (isDisplayable() && (connected || connecting)) disconnected("서버 연결이 종료되었습니다.");
+        });
+    }
+
+    private void showRoomList() {
+        connected = true;
+        statusLabel.setText("방을 더블클릭하거나 선택한 방 입장을 누르세요.");
+        refreshTimer.start();
+        network.send(Protocol.ROOM_LIST);
+        updateControls();
+    }
+
     private void connect(boolean quick) {
         if (connecting) return;
         String host = hostField.getText().strip();
@@ -134,14 +159,12 @@ public class StartScreen extends JFrame {
         connecting = true;
         quickAfterConnect = quick;
         network.setMyNickname(nickname);
-        network.setMessageListener(this::receive);
+        bindNetworkListeners();
         statusLabel.setText("서버 연결 중...");
         updateControls();
         new Thread(() -> {
             try {
-                network.connect(host, port, nickname, () -> {
-                    if (isDisplayable() && connected) disconnected("서버 연결이 종료되었습니다.");
-                });
+                network.connect(host, port, nickname);
             } catch (IOException ex) {
                 SwingUtilities.invokeLater(() -> disconnected("서버에 연결하지 못했습니다."));
             }
@@ -152,11 +175,8 @@ public class StartScreen extends JFrame {
         if (line.startsWith(Protocol.JOIN_OK + " ")) {
             network.setMyPlayerId(Integer.parseInt(line.substring(Protocol.JOIN_OK.length() + 1)));
             connecting = false;
-            connected = true;
-            statusLabel.setText("방을 더블클릭하거나 선택한 방 입장을 누르세요.");
-            refreshTimer.start();
+            showRoomList();
             if (quickAfterConnect) requestRoom(Protocol.ROOM_QUICK_JOIN);
-            else network.send(Protocol.ROOM_LIST);
         } else if (line.equals(Protocol.ROOM_LIST_RESULT) || line.startsWith(Protocol.ROOM_LIST_RESULT + " ")) {
             updateRoomList(line.substring(Protocol.ROOM_LIST_RESULT.length()).strip());
         } else if (line.startsWith(Protocol.ROOM_CREATED + " ") || line.startsWith(Protocol.ROOM_JOINED + " ")) {
