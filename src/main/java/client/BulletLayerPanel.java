@@ -190,7 +190,13 @@ public class BulletLayerPanel extends JPanel {
 		repaint();
 	}
 
-	void clearAttacks() {
+	void finishMatch() {
+		gameTimer.stop();
+		auraZones.clear();
+		clearAttacks();
+	}
+
+	private void clearAttacks() {
 		bullets.clear();
 		impacts.clear();
 		repaint();

@@ -1,4 +1,4 @@
-"""Real TCP regression test for the week-2 monster/wave server.
+"""Real TCP regression test for the monster/wave server.
 No third-party packages needed. Run after compiling Java sources into out/.
 """
 import socket
@@ -105,7 +105,7 @@ def main():
         b.expect("/START 1")
         initial_a = state_parts(a, 1, timeout=4)
         initial_b = state_parts(b, 2, timeout=4)
-        assert initial_a[2] == "20" and initial_b[2] == "20", (initial_a, initial_b)
+        assert initial_a[2] == "3" and initial_b[2] == "3", (initial_a, initial_b)
         assert int(initial_a[4]) >= 1 and int(initial_b[4]) >= 1
         print("PASS: two clients receive automatic monster state over TCP")
 
@@ -113,20 +113,20 @@ def main():
         paid = None
         for _ in range(8):
             observed = a.expect("/DICE_STATE 1 ")
-            if observed.split()[2] == "60": 
+            if observed.split()[2] == "60":
                 paid = observed
                 break
         assert paid is not None, "SP deduction was not broadcast"
         target = None
         for _ in range(8):
             observed = state_parts(b, 2)
-            if any(
-                ":TANK:" in value or ":SPRINTER:" in value or ":SHIELDED:" in value
-                for value in observed[7:]
-            ):
-                target = observed
+            target = next((value.split(":") for value in observed[7:]
+                           if value.split(":")[1] == "ELITE"), None)
+            if target is not None:
                 break
         assert target is not None, "Elite never appeared on opponent lane"
+        assert target[2:4] == ["27", "27"], target
+        assert not any(":ELITE:" in value for value in state_parts(a, 1)[7:])
         print("PASS: elite request deducts sender SP and appears on opponent lane")
 
         a.send("/ELITE_SUMMON")
@@ -146,7 +146,19 @@ def main():
                     raise AssertionError(f"Player {player_id} did not receive SP regeneration")
         print("PASS: both clients receive the scheduled SP increase for both players")
 
-        a.send("/SUMMON")
+        # SLOW is an aura die, so only a BASIC or RAPID die launches a bullet.
+        state = a.expect("/DICE_STATE 1 ").split()
+        for _ in range(10):
+            while int(state[2]) < int(state[3]):
+                state = a.expect("/DICE_STATE 1 ").split()
+            previous_cost = int(state[3])
+            a.send("/SUMMON")
+            while int(state[3]) == previous_cost:
+                state = a.expect("/DICE_STATE 1 ").split()
+            if any(cell.startswith(("BASIC:", "RAPID:")) for cell in state[7:]):
+                break
+        else:
+            raise AssertionError("No projectile die summoned")
         attacks = []
         for client in (a, b):
             launch_state = None
@@ -183,7 +195,28 @@ def main():
         a.send("/ELITE_SUMMON")
         a.expect("/ERROR GAME_NOT_STARTED")
         print("PASS: disconnect/leave interrupts game and rejects further actions")
-        print("PASS: week2 real TCP monster and elite integration checks")
+        b.send("/ROOM_JOIN 1")
+        b.expect("/ROOM_JOINED 1")
+        expected = "/ROOM_STATE 1 1 WAITING 1:NOT_READY:wave_alpha 2:NOT_READY:wave_beta"
+        for client in (a, b):
+            client.expect(expected)
+        for client in (a, b):
+            client.send("/READY")
+        a.expect("/ROOM_STATE 1 1 WAITING 1:READY:wave_alpha 2:READY:wave_beta")
+        a.send("/START_REQUEST")
+        for client in (a, b):
+            client.expect("/START 1")
+        for client in (a, b):
+            assert client.expect("/GAME_OVER ", timeout=24) == "/GAME_OVER 0"
+            client.expect(expected)
+        for client in (a, b):
+            client.send("/READY")
+        a.expect("/ROOM_STATE 1 1 WAITING 1:READY:wave_alpha 2:READY:wave_beta")
+        a.send("/START_REQUEST")
+        for client in (a, b):
+            client.expect("/START 1")
+        print("PASS: both clients see a draw, readiness resets, and the same room can start again")
+        print("PASS: real TCP monster and elite integration checks")
     finally:
         for client in CLIENTS:
             client.close()

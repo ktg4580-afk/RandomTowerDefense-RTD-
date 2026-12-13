@@ -3,177 +3,257 @@ package client;
 import common.Protocol;
 import javax.swing.*;
 import java.awt.*;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 
 public class StartScreen extends JFrame {
+    private record RoomEntry(int id, String title, String occupancy, boolean waiting) {
+        boolean canJoin() { return waiting && "1/2".equals(occupancy); }
+
+        @Override
+        public String toString() {
+            String state = canJoin() ? "입장 가능" : waiting ? "정원 마감" : "게임 중";
+            return title + "   ·   " + occupancy + "명   ·   " + state;
+        }
+    }
+
     private final JTextField hostField = new JTextField("127.0.0.1", 10);
-    private final JTextField portField = new JTextField("5000", 5);
+    private final JTextField portField;
     private final JTextField nameField = new JTextField("Player", 8);
-    private final JButton connectBtn = new JButton("게임 시작 (자동 입장)");
-    private final JTextArea logArea = new JTextArea(12, 45);
-    private final JLabel statusLabel = new JLabel("연결되지 않음");
+    private final JButton listButton = new JButton("방 목록 보기");
+    private final JButton quickButton = new JButton("게임 시작 (빠른 입장)");
+    private final JButton joinButton = new JButton("선택한 방 입장");
+    private final DefaultListModel<RoomEntry> roomModel = new DefaultListModel<>();
+    private final JList<RoomEntry> rooms = new JList<>(roomModel);
+    private final JLabel statusLabel = new JLabel("방 목록을 보려면 서버에 접속하세요.");
+    private final NetworkClient network = NetworkClient.getInstance();
+    private final Timer refreshTimer = new Timer(1500, e -> network.send(Protocol.ROOM_LIST));
+    private boolean connected;
+    private boolean connecting;
+    private boolean joining;
+    private boolean quickAfterConnect;
 
     public StartScreen() {
+        this("5000");
+    }
+
+    private StartScreen(String initialPort) {
+        portField = new JTextField(initialPort, 5);
         setTitle("Dice Clash - Start");
         setSize(700, 480);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setLocationRelativeTo(null);
         setResizable(false);
 
-        JPanel mainPanel = new JPanel(new BorderLayout(10, 10));
-        mainPanel.setBorder(BorderFactory.createEmptyBorder(15, 15, 15, 15));
-        mainPanel.setBackground(new Color(240, 242, 245));
-        setContentPane(mainPanel);
+        JPanel content = new JPanel(new BorderLayout(12, 12));
+        content.setBorder(BorderFactory.createEmptyBorder(16, 16, 16, 16));
+        content.setBackground(new Color(240, 242, 245));
+        setContentPane(content);
 
-        // 1. 상단 입력 영역 (각 입력 항목을 패널로 묶어서 간격과 텍스트 유실 방지)
-        JPanel topPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 8));
-        topPanel.setBackground(new Color(240, 242, 245));
-        topPanel.setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5));
+        JPanel controls = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        controls.setOpaque(false);
+        controls.add(new JLabel("서버"));
+        controls.add(hostField);
+        controls.add(new JLabel("포트"));
+        controls.add(portField);
+        controls.add(new JLabel("이름"));
+        controls.add(nameField);
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        actions.setOpaque(false);
+        actions.add(listButton);
+        quickButton.setBackground(new Color(40, 140, 230));
+        quickButton.setForeground(Color.WHITE);
+        actions.add(quickButton);
 
-        Font labelFont = new Font("SansSerif", Font.BOLD, 13);
-        Font inputFont = new Font("SansSerif", Font.PLAIN, 13);
+        JPanel connectionPanel = new JPanel(new BorderLayout(0, 5));
+        connectionPanel.setOpaque(false);
+        connectionPanel.add(controls, BorderLayout.NORTH);
+        connectionPanel.add(actions, BorderLayout.SOUTH);
+        content.add(connectionPanel, BorderLayout.NORTH);
 
-        JLabel hostLabel = new JLabel("서버:"); hostLabel.setFont(labelFont);
-        hostField.setFont(inputFont); hostField.setPreferredSize(new Dimension(110, 32));
+        JPanel roomPanel = new JPanel(new BorderLayout(0, 8));
+        roomPanel.setOpaque(false);
+        JLabel heading = new JLabel("방 목록");
+        heading.setFont(new Font("SansSerif", Font.BOLD, 16));
+        roomPanel.add(heading, BorderLayout.NORTH);
+        rooms.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        rooms.setFont(new Font("SansSerif", Font.PLAIN, 14));
+        rooms.setFixedCellHeight(36);
+        roomPanel.add(new JScrollPane(rooms), BorderLayout.CENTER);
+        content.add(roomPanel, BorderLayout.CENTER);
 
-        JLabel portLabel = new JLabel("포트:"); portLabel.setFont(labelFont);
-        portField.setFont(inputFont); portField.setPreferredSize(new Dimension(65, 32));
+        JPanel footer = new JPanel(new BorderLayout(12, 0));
+        footer.setOpaque(false);
+        footer.add(statusLabel, BorderLayout.CENTER);
+        footer.add(joinButton, BorderLayout.EAST);
+        content.add(footer, BorderLayout.SOUTH);
 
-        JLabel nameLabel = new JLabel("이름:"); nameLabel.setFont(labelFont);
-        nameField.setFont(inputFont); nameField.setPreferredSize(new Dimension(90, 32));
-
-        // 버튼 텍스트가 절대 잘리지 않도록 크기와 폰트 명시적 설정
-        connectBtn.setFont(new Font("SansSerif", Font.BOLD, 14));
-        connectBtn.setPreferredSize(new Dimension(170, 36));
-        connectBtn.setBackground(new Color(40, 140, 230));
-        connectBtn.setForeground(Color.WHITE);
-        connectBtn.setFocusPainted(false);
-        connectBtn.setOpaque(true);
-        connectBtn.setBorderPainted(false);
-
-        topPanel.add(hostLabel);
-        topPanel.add(hostField);
-        topPanel.add(portLabel);
-        topPanel.add(portField);
-        topPanel.add(nameLabel);
-        topPanel.add(nameField);
-        topPanel.add(connectBtn); // 텍스트가 포함된 버튼 추가
-
-        mainPanel.add(topPanel, BorderLayout.NORTH);
-
-        // 2. 중앙 로그 영역
-        logArea.setEditable(false);
-        logArea.setFont(new Font("Monospaced", Font.PLAIN, 13));
-        JScrollPane scrollPane = new JScrollPane(logArea);
-        mainPanel.add(scrollPane, BorderLayout.CENTER);
-
-        // 3. 하단 상태 표시 영역
-        JPanel bottomPanel = new JPanel(new BorderLayout());
-        bottomPanel.setBackground(new Color(240, 242, 245));
-        statusLabel.setFont(new Font("SansSerif", Font.PLAIN, 12));
-        bottomPanel.add(statusLabel, BorderLayout.WEST);
-        mainPanel.add(bottomPanel, BorderLayout.SOUTH);
-
-        // 접속 버튼 이벤트 연결
-        connectBtn.addActionListener(e -> connectToServer());
-    }
-
-    private void connectToServer() {
-        String host = hostField.getText().strip();
-        String nickname = nameField.getText().strip();
-        int port;
-
-        NetworkClient.getInstance().setMyNickname(nickname);
-        
-        try {
-            port = Integer.parseInt(portField.getText().strip());
-        } catch (NumberFormatException ex) {
-            JOptionPane.showMessageDialog(this, "올바른 포트 번호를 입력하세요.");
-            return;
-        }
-
-        if (nickname.isBlank() || !nickname.matches("[\\p{L}\\p{N}_-]{1,20}")) {
-            JOptionPane.showMessageDialog(this, "이름은 1~20자의 문자/숫자/_/-만 가능합니다.");
-            return;
-        }
-
-        connectBtn.setEnabled(false);
-        statusLabel.setText("서버 연결 중...");
-        appendLog("서버(" + host + ":" + port + ")에 연결 시도 중...");
-
-        try {
-            NetworkClient netClient = NetworkClient.getInstance();
-            
-            // 서버 응답 리스너 설정
-            netClient.setMessageListener(this::onServerMessageReceived);
-
-            new Thread(() -> {
-                try {
-                    netClient.connect(host, port, nickname);
-                } catch (IOException ex) {
-                    SwingUtilities.invokeLater(() -> {
-                        JOptionPane.showMessageDialog(this, "서버 연결 실패: " + ex.getMessage());
-                        appendLog("연결 오류: " + ex.getMessage());
-                        connectBtn.setEnabled(true);
-                        statusLabel.setText("연결 실패");
-                    });
+        rooms.addListSelectionListener(e -> updateControls());
+        rooms.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent event) {
+                if (event.getClickCount() != 2 || !SwingUtilities.isLeftMouseButton(event)) return;
+                int index = rooms.locationToIndex(event.getPoint());
+                if (index >= 0 && rooms.getCellBounds(index, index).contains(event.getPoint())) {
+                    joinSelectedRoom();
                 }
-            }).start();
-
-        } catch (Exception ex) {
-            JOptionPane.showMessageDialog(this, "오류 발생: " + ex.getMessage());
-            connectBtn.setEnabled(true);
-            statusLabel.setText("오류 발생");
-        }
-    }
-
-    private void onServerMessageReceived(String line) {
-        appendLog("수신: " + line);
-
-        if (line.startsWith(Protocol.JOIN_OK + " ")) {
-            int myId = Integer.parseInt(line.substring(Protocol.JOIN_OK.length() + 1).strip());
-            NetworkClient.getInstance().setMyPlayerId(myId);
-            
-            statusLabel.setText("참가 성공 - ID: " + myId);
-
-            // 접속 성공하자마자 1번 방 확인 후 자동 입장/생성 요청
-            NetworkClient.getInstance().send(Protocol.ROOM_LIST);
-
-        } else if (line.startsWith(Protocol.ROOM_LIST_RESULT)) {
-            String roomData = line.substring(Protocol.ROOM_LIST_RESULT.length()).strip();
-            
-            if (roomData.isEmpty()) {
-                NetworkClient.getInstance().send(Protocol.ROOM_CREATE + " 1번방");
-            } else {
-                String[] rooms = roomData.split("\\s+");
-                String firstRoomInfo = rooms[0];
-                String roomId = firstRoomInfo.split(":")[0];
-                
-                NetworkClient.getInstance().send(Protocol.ROOM_JOIN + " " + roomId);
             }
-
-        } else if (line.startsWith(Protocol.ROOM_CREATED + " ") || line.startsWith(Protocol.ROOM_JOINED + " ")) {
-            // 방 생성 또는 참가가 성공하면 RoomScreen으로 이동
-            new RoomScreen();
-            dispose();
-
-        } else if (line.startsWith(Protocol.JOIN_FAIL + " ") || line.startsWith(Protocol.ERROR + " ")) {
-            SwingUtilities.invokeLater(() -> { 
-                JOptionPane.showMessageDialog(this, "서버 알림: " + line);
-                appendLog("에러/거절: " + line);
-                connectBtn.setEnabled(true);
-            });
-        }
+        });
+        joinButton.addActionListener(e -> joinSelectedRoom());
+        listButton.addActionListener(e -> {
+            if (connected) network.send(Protocol.ROOM_LIST);
+            else connect(false);
+        });
+        quickButton.addActionListener(e -> {
+            if (connected) requestRoom(Protocol.ROOM_QUICK_JOIN);
+            else connect(true);
+        });
+        updateControls();
     }
 
-    private void appendLog(String message) {
-        SwingUtilities.invokeLater(() -> {
-            logArea.append(message + "\n");
-            logArea.setCaretPosition(logArea.getDocument().getLength());
+    static void returnToLobby() {
+        NetworkClient network = NetworkClient.getInstance();
+        StartScreen lobby = new StartScreen(Integer.toString(network.getServerPort()));
+        lobby.hostField.setText(network.getServerHost());
+        lobby.nameField.setText(network.getMyNickname());
+        lobby.bindNetworkListeners();
+        lobby.setVisible(true);
+        lobby.showRoomList();
+    }
+
+    private void bindNetworkListeners() {
+        network.setMessageListener(this::receive);
+        network.setDisconnectListener(() -> {
+            if (isDisplayable() && (connected || connecting)) disconnected("서버 연결이 종료되었습니다.");
         });
     }
 
+    private void showRoomList() {
+        connected = true;
+        statusLabel.setText("방을 더블클릭하거나 선택한 방 입장을 누르세요.");
+        refreshTimer.start();
+        network.send(Protocol.ROOM_LIST);
+        updateControls();
+    }
+
+    private void connect(boolean quick) {
+        if (connecting) return;
+        String host = hostField.getText().strip();
+        String nickname = nameField.getText().strip();
+        int port;
+        try {
+            port = Integer.parseInt(portField.getText().strip());
+            if (port < 1 || port > 65535) throw new NumberFormatException();
+        } catch (NumberFormatException ex) {
+            statusLabel.setText("포트 번호는 1~65535 사이여야 합니다.");
+            return;
+        }
+        if (host.isEmpty() || !nickname.matches("[\\p{L}\\p{N}_-]{1,20}")) {
+            statusLabel.setText("서버 주소와 이름을 확인하세요. 이름은 문자·숫자·_·- 1~20자입니다.");
+            return;
+        }
+
+        connecting = true;
+        quickAfterConnect = quick;
+        network.setMyNickname(nickname);
+        bindNetworkListeners();
+        statusLabel.setText("서버 연결 중...");
+        updateControls();
+        new Thread(() -> {
+            try {
+                network.connect(host, port, nickname);
+            } catch (IOException ex) {
+                SwingUtilities.invokeLater(() -> disconnected("서버에 연결하지 못했습니다."));
+            }
+        }, "lobby-connect").start();
+    }
+
+    private void receive(String line) {
+        if (line.startsWith(Protocol.JOIN_OK + " ")) {
+            network.setMyPlayerId(Integer.parseInt(line.substring(Protocol.JOIN_OK.length() + 1)));
+            connecting = false;
+            showRoomList();
+            if (quickAfterConnect) requestRoom(Protocol.ROOM_QUICK_JOIN);
+        } else if (line.equals(Protocol.ROOM_LIST_RESULT) || line.startsWith(Protocol.ROOM_LIST_RESULT + " ")) {
+            updateRoomList(line.substring(Protocol.ROOM_LIST_RESULT.length()).strip());
+        } else if (line.startsWith(Protocol.ROOM_CREATED + " ") || line.startsWith(Protocol.ROOM_JOINED + " ")) {
+            refreshTimer.stop();
+            new RoomScreen();
+            dispose();
+        } else if (line.startsWith(Protocol.JOIN_FAIL + " ")) {
+            disconnected(line.endsWith(" DUPLICATE_NAME") ? "이미 사용 중인 이름입니다." : "서버 참가에 실패했습니다.");
+        } else if (line.startsWith(Protocol.ERROR + " ")) {
+            joining = false;
+            String message = switch (line.substring(Protocol.ERROR.length()).strip()) {
+                case "UNKNOWN_COMMAND" -> "이 서버는 해당 명령을 지원하지 않습니다. 서버 버전과 포트를 확인하세요.";
+                case "ROOM_FULL" -> "방이 가득 찼습니다. 다른 방을 선택하세요.";
+                case "GAME_ALREADY_STARTED" -> "이미 시작한 방입니다. 다른 방을 선택하세요.";
+                case "ROOM_NOT_FOUND" -> "방이 사라졌습니다. 다른 방을 선택하세요.";
+                default -> "방에 입장하지 못했습니다. 목록을 다시 불러옵니다.";
+            };
+            statusLabel.setText(message);
+            network.send(Protocol.ROOM_LIST);
+        }
+        updateControls();
+    }
+
+    private void updateRoomList(String data) {
+        RoomEntry selected = rooms.getSelectedValue();
+        List<RoomEntry> entries = new ArrayList<>();
+        for (String token : data.split(" ")) {
+            String[] fields = token.split(":", 4);
+            if (fields.length == 4) {
+                entries.add(new RoomEntry(Integer.parseInt(fields[0]), fields[1], fields[2], "WAITING".equals(fields[3])));
+            }
+        }
+        if (java.util.Collections.list(roomModel.elements()).equals(entries)) return;
+        roomModel.clear();
+        for (RoomEntry entry : entries) {
+            roomModel.addElement(entry);
+            if (selected != null && selected.id() == entry.id()) rooms.setSelectedIndex(roomModel.size() - 1);
+        }
+    }
+
+    private void joinSelectedRoom() {
+        RoomEntry selected = rooms.getSelectedValue();
+        if (selected != null && selected.canJoin()) requestRoom(Protocol.ROOM_JOIN + " " + selected.id());
+    }
+
+    private void requestRoom(String command) {
+        if (!connected || joining) return;
+        joining = true;
+        statusLabel.setText("방 입장 중...");
+        updateControls();
+        network.send(command);
+    }
+
+    private void disconnected(String message) {
+        refreshTimer.stop();
+        connecting = false;
+        connected = false;
+        joining = false;
+        roomModel.clear();
+        statusLabel.setText(message);
+        updateControls();
+    }
+
+    private void updateControls() {
+        boolean editable = !connecting && !connected;
+        hostField.setEnabled(editable);
+        portField.setEnabled(editable);
+        nameField.setEnabled(editable);
+        listButton.setText(connected ? "새로고침" : "방 목록 보기");
+        listButton.setEnabled(!connecting && !joining);
+        quickButton.setEnabled(!connecting && !joining);
+        RoomEntry selected = rooms.getSelectedValue();
+        joinButton.setEnabled(connected && !joining && selected != null && selected.canJoin());
+    }
+
     public static void main(String[] args) {
-        SwingUtilities.invokeLater(() -> new StartScreen().setVisible(true));
+        String initialPort = args.length > 0 ? args[0] : "5000";
+        SwingUtilities.invokeLater(() -> new StartScreen(initialPort).setVisible(true));
     }
 }

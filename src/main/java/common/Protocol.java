@@ -11,6 +11,7 @@ public final class Protocol {
     public static final String CHAT = "/CHAT";
     public static final String PLAYER_LEFT = "/PLAYER_LEFT";
     public static final String ERROR = "/ERROR";
+    public static final String ROOM_QUICK_JOIN = "/ROOM_QUICK_JOIN";
     public static final String ROOM_LIST = "/ROOM_LIST";
     public static final String ROOM_LIST_RESULT = "/ROOM_LIST_RESULT";
     public static final String ROOM_CREATE = "/ROOM_CREATE";
@@ -30,6 +31,7 @@ public final class Protocol {
     public static final String UPGRADE = "/UPGRADE";
     public static final String DICE_STATE = "/DICE_STATE";
     public static final String ELITE_SUMMON = "/ELITE_SUMMON";
+    public static final String WAVE_PROGRESS = "/WAVE_PROGRESS";
     public static final String ATTACK = "/ATTACK";
     /** 클라이언트 -> 서버: 범위 주사위 원 안의 몬스터 보고. "/AURA_HIT <주사위 레벨> <몬스터 id>..." */
     public static final String AURA_HIT = "/AURA_HIT";

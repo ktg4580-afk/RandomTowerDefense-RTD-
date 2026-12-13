@@ -121,6 +121,10 @@ public class MainBackgroundPanel extends JPanel {
         super.removeNotify();
     }
 
+    void finishMatch() {
+        movementTimer.stop();
+    }
+
     void applyMonsterState(String line, int myPlayerId) {
         String[] fields = line.split("\\s+");
         if (fields.length < 7) return;

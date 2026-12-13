@@ -30,7 +30,7 @@ final class DiceGame {
         final int[] upgrades = new int[TYPES.length];
 
         PlayerField(int playerId) { this.playerId = playerId; }
-        int summonCost() { return 10 + 5 * summonCount; }
+        int summonCost() { return 30 + 5 * summonCount; }
         int upgradeCost(int index) { return 50 * (upgrades[index] + 1); }
 
         String encode() {

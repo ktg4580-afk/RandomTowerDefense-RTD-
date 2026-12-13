@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ThreadLocalRandom;
 
 public final class GameServer {
     private static final int SP_REGEN_INTERVAL_TICKS = 3;
@@ -72,6 +73,21 @@ public final class GameServer {
             StringBuilder list = new StringBuilder(Protocol.ROOM_LIST_RESULT);
             for (GameRoom room : rooms.values()) list.append(' ').append(room.summary());
             client.send(list.toString());
+        }
+    }
+
+    void quickJoin(ClientHandler client) {
+        synchronized (lock) {
+            if (!registered(client)) return;
+            if (client.getRoom() != null) { client.send(Protocol.ERROR + " ALREADY_IN_ROOM"); return; }
+
+            List<GameRoom> available = rooms.values().stream().filter(GameRoom::canJoin).toList();
+            if (available.isEmpty()) {
+                createRoom(client, "대전방" + nextRoomId);
+            } else {
+                int index = ThreadLocalRandom.current().nextInt(available.size());
+                joinRoom(client, Integer.toString(available.get(index).id));
+            }
         }
     }
 
@@ -138,15 +154,17 @@ public final class GameServer {
             if (room == null) { client.send(Protocol.ERROR + " NOT_IN_ROOM"); return; }
             if (room.started) { client.send(Protocol.ERROR + " GAME_ALREADY_STARTED"); return; }
             if (room.host != client) { client.send(Protocol.ERROR + " NOT_HOST"); return; }
-            if (room.members.size() != 2 || room.members.stream().anyMatch(p -> !p.isReady())) {
+            if (room.members.size() != 2 || room.members.stream().anyMatch(p -> p != room.host && !p.isReady())) {
                 client.send(Protocol.ERROR + " PLAYERS_NOT_READY"); return;
             }
             room.game = new DiceGame(room.members.get(0).getId(), room.members.get(1).getId());
             room.monsters = new MonsterGame(room.game);
             room.started = true;
+            room.lastWaveProgress = null;
             broadcast(room, Protocol.START + " " + room.id);
             broadcastDiceState(room);
             roomState(room);
+            broadcastWaveProgress(room);
             System.out.println("[SERVER] Room " + room.id + " started (gameplay pending)");
         }
     }
@@ -227,6 +245,13 @@ public final class GameServer {
         for (String state : room.monsters.states()) broadcast(room, state);
     }
 
+    private void broadcastWaveProgress(GameRoom room) {
+        String progress = room.monsters.waveProgress();
+        if (progress.equals(room.lastWaveProgress)) return;
+        room.lastWaveProgress = progress;
+        broadcast(room, progress);
+    }
+
     private void tickMonsters() {
         synchronized (lock) {
             for (GameRoom room : rooms.values()) {
@@ -238,6 +263,7 @@ public final class GameServer {
                 broadcastMonsterState(room);
                 broadcastDiceState(room);
                 for (String event : room.monsters.attackEvents()) broadcast(room, event);
+                broadcastWaveProgress(room);
                 if (room.monsters.finished()) {
                     broadcast(room, Protocol.GAME_OVER + " " + room.monsters.winnerId());
                     room.started = false;
@@ -269,6 +295,7 @@ public final class GameServer {
             if (room.monsters.auraHit(client.getId(), level, monsterIds)) {
                 broadcastMonsterState(room);
                 broadcastDiceState(room);
+                broadcastWaveProgress(room);
             }
         }
     }

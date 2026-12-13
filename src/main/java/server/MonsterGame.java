@@ -14,15 +14,28 @@ final class MonsterGame {
     static final int INITIAL_HP = 3;
     static final int ELITE_COST = 40;
     static final int ELITE_COOLDOWN_TICKS = 10;
-    static final int WAVE_TICKS = 15;
-    static final int SPAWN_TICKS = 3;
+    private static final int FIRST_WAVE_KILLS = 20;
+    private static final int EXTRA_KILLS_PER_WAVE = 10;
     static final int PATH_LENGTH = Protocol.MONSTER_PATH_LENGTH;
     static final int KILL_REWARD = 5;
     static final String ELITE_TYPE = "ELITE";
-    static final double BASIC_SPEED = 1.0;
     static final double ELITE_SPEED = 0.45; // 일반 몹(1.0)보다 느린 이동속도
     /** 원형 범위(오라)로만 공격하는 주사위의 서버 타입 이름. DiceGame.TYPES 안의 이름과 같아야 한다. */
     static final String AURA_TYPE = "SLOW";
+
+    private record Wave(int basicHp, double basicSpeed, int spawnIntervalMs) {}
+
+    private static final List<Wave> WAVES = List.of(
+            new Wave(9, 1.00, 2400),
+            new Wave(13, 1.05, 2200),
+            new Wave(18, 1.10, 2000),
+            new Wave(24, 1.18, 1800),
+            new Wave(31, 1.26, 1600),
+            new Wave(39, 1.35, 1450),
+            new Wave(48, 1.45, 1300),
+            new Wave(58, 1.55, 1150),
+            new Wave(70, 1.65, 1000)
+    );
 
     static final class Monster {
         final int id;
@@ -67,6 +80,8 @@ final class MonsterGame {
     private final Lane second;
     private int tick;
     private int wave = 1;
+    private int basicKillsThisWave;
+    private int nextSpawnMs;
     private int nextMonsterId = 1;
     private boolean finished;
     private int winnerId = -1;
@@ -92,8 +107,8 @@ final class MonsterGame {
     boolean finished() { return finished; }
     int winnerId() { return winnerId; }
 
-    private int basicMonsterHp() {
-        return 5 + (wave - 1) * 2;
+    private Wave currentWave() {
+        return WAVES.get(wave() - 1);
     }
 
     // 상대 필드에 엘리트 소환 (체력: 일반 몹의 3배, 이동속도: 느림)
@@ -107,7 +122,7 @@ final class MonsterGame {
         payer.sp -= ELITE_COST;
         sender.eliteCooldown = ELITE_COOLDOWN_TICKS;
         Lane opponent = sender == first ? second : first;
-        int eliteHp = basicMonsterHp() * 3;
+        int eliteHp = currentWave().basicHp() * 3;
         opponent.monsters.add(new Monster(nextMonsterId++, ELITE_TYPE, eliteHp, ELITE_SPEED, true));
         return DiceGame.ActionResult.ok();
     }
@@ -118,13 +133,9 @@ final class MonsterGame {
         tick++;
         first.auraHits.clear();
         second.auraHits.clear();
-        if ((tick - 1) % WAVE_TICKS == 0 && tick > 1) wave++;
-        if ((tick - 1) % SPAWN_TICKS == 0) {
-            spawnBasic(first);
-            spawnBasic(second);
-        }
         resolveAttack(first);
         resolveAttack(second);
+        spawnWaveMonsters();
         advance(first);
         advance(second);
         if (first.eliteCooldown > 0) first.eliteCooldown--;
@@ -138,8 +149,38 @@ final class MonsterGame {
         queueAttack(second);
     }
 
-    private void spawnBasic(Lane lane) {
-        lane.monsters.add(new Monster(nextMonsterId++, "BASIC", basicMonsterHp(), BASIC_SPEED, false));
+    private void spawnWaveMonsters() {
+        nextSpawnMs -= Protocol.GAME_TICK_MS;
+        if (nextSpawnMs >= 0) return;
+
+        Wave rules = currentWave();
+        spawnBasic(first, rules);
+        spawnBasic(second, rules);
+        nextSpawnMs += rules.spawnIntervalMs();
+    }
+
+    private int requiredKills() {
+        return FIRST_WAVE_KILLS + (wave - 1) * EXTRA_KILLS_PER_WAVE;
+    }
+
+    String waveProgress() {
+        int goal = wave == WAVES.size() ? 0 : requiredKills();
+        return Protocol.WAVE_PROGRESS + " " + basicKillsThisWave + " " + goal;
+    }
+
+    private void rewardKill(Lane lane, Monster monster) {
+        diceGame.player(lane.playerId).sp += monster.elite ? KILL_REWARD * 3 : KILL_REWARD;
+        if (monster.elite || wave == WAVES.size()) return;
+
+        if (++basicKillsThisWave == requiredKills()) {
+            wave++;
+            basicKillsThisWave = 0;
+            nextSpawnMs = Math.min(nextSpawnMs, currentWave().spawnIntervalMs());
+        }
+    }
+
+    private void spawnBasic(Lane lane, Wave rules) {
+        lane.monsters.add(new Monster(nextMonsterId++, "BASIC", rules.basicHp(), rules.basicSpeed(), false));
     }
 
     private void queueAttack(Lane lane) {
@@ -179,7 +220,7 @@ final class MonsterGame {
         target.hp -= attack.damage();
         if (target.hp <= 0) {
             lane.monsters.remove(target);
-            diceGame.player(lane.playerId).sp += target.elite ? KILL_REWARD * 3 : KILL_REWARD;
+            rewardKill(lane, target);
         }
     }
 
@@ -221,7 +262,7 @@ final class MonsterGame {
             changed = true;
             if (target.hp <= 0) {
                 lane.monsters.remove(target);
-                field.sp += target.elite ? KILL_REWARD * 3 : KILL_REWARD;
+                rewardKill(lane, target);
             }
         }
         return changed;
@@ -254,7 +295,7 @@ final class MonsterGame {
     String encode(Lane lane) {
         StringBuilder sb = new StringBuilder("/MONSTER_STATE ")
             .append(lane.playerId).append(' ').append(lane.hp).append(' ')
-            .append(wave).append(' ').append(tick).append(' ')
+            .append(wave()).append(' ').append(tick).append(' ')
             .append(lane.eliteCooldown).append(' ').append(lane.monsters.size());
         for (Monster monster : lane.monsters) sb.append(' ').append(monster.encode());
         return sb.toString();

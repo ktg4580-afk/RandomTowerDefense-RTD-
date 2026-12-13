@@ -61,14 +61,15 @@ try:
         c.expect('/START 1')
         s1 = next_state(c, 1)
         s2 = next_state(c, 2)
-        assert s1[2:4] == ['100', '10'] and s2[2:4] == ['100', '10']
+        assert s1[2:4] == ['100', '30'] and s2[2:4] == ['100', '30']
         c.expect('/ROOM_STATE 1 1 PLAYING')
+        assert c.expect('/WAVE_PROGRESS ') == '/WAVE_PROGRESS 0 20'
     a.send('/SUMMON')
     for c in [a, b]:
         first = next_state(c, 1)
         second = next_state(c, 2)
-        assert first[2:4] == ['90', '15'] and sum(1 for d in first[7:] if d != '-') == 1
-        assert second[2:4] == ['100', '10']
+        assert first[2:4] == ['70', '35'] and sum(1 for d in first[7:] if d != '-') == 1
+        assert second[2:4] == ['100', '30']
     a.send('/MERGE 0 0')
     a.expect('/ERROR INVALID_CELL')
     a.send('/MERGE x 1')
@@ -77,18 +78,20 @@ try:
     a.expect('/ERROR EMPTY_CELL')
     a.send('/UPGRADE INVALID')
     a.expect('/ERROR INVALID_DICE_TYPE')
-    a.send('/UPGRADE BASIC')
+    b.send('/UPGRADE BASIC')
     for c in [a, b]:
-        first = next_state(c, 1)
-        next_state(c, 2)
-        assert first[2] == '40' and first[4] == '1'
-    a.send('/UPGRADE BASIC')
-    a.expect('/ERROR NOT_ENOUGH_SP')
+        next_state(c, 1)
+        second = next_state(c, 2)
+        assert second[2] == '50' and second[4] == '1'
+    b.send('/UPGRADE BASIC')
+    b.expect('/ERROR NOT_ENOUGH_SP')
     a.send('/SUMMON')
     for c in [a, b]:
         first = next_state(c, 1)
         next_state(c, 2)
-        assert first[2:4] == ['25', '20'] and sum(1 for d in first[7:] if d != '-') == 2
+        assert first[2:4] == ['35', '40'] and sum(1 for d in first[7:] if d != '-') == 2
+    a.send('/SUMMON')
+    a.expect('/ERROR NOT_ENOUGH_SP')
     active_cells = [i for i, val in enumerate(first[7:]) if val != '-']
     assert len(active_cells) == 2
     a.send(f'/MERGE {active_cells[0]} {active_cells[1]}')

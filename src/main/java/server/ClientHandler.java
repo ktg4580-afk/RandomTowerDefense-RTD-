@@ -39,6 +39,7 @@ final class ClientHandler implements Runnable {
             String line;
             while ((line = input.readLine()) != null) {
                 if (line.equals(Protocol.ROOM_LIST)) server.listRooms(this);
+                else if (line.equals(Protocol.ROOM_QUICK_JOIN)) server.quickJoin(this);
                 else if (line.startsWith(Protocol.ROOM_CREATE + " ")) server.createRoom(this, line.substring(Protocol.ROOM_CREATE.length() + 1).strip());
                 else if (line.startsWith(Protocol.ROOM_JOIN + " ")) server.joinRoom(this, line.substring(Protocol.ROOM_JOIN.length() + 1).strip());
                 else if (line.equals(Protocol.ROOM_LEAVE)) server.leaveRoom(this);
