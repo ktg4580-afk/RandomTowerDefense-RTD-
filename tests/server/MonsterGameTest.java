@@ -29,6 +29,39 @@ public final class MonsterGameTest {
         check(field.sp == 100 + MonsterGame.KILL_REWARD, "server grants the kill reward");
     }
 
+    private static void checkWaveProgression() {
+        DiceGame dice = new DiceGame(10, 20, new ZeroRandom());
+        MonsterGame game = new MonsterGame(dice, new ZeroRandom());
+        int[] expectedHp = {5, 7, 10, 13, 17, 22, 28, 35, 43};
+        int[] intervals = {3, 3, 3, 2, 2, 2, 2, 2, 1};
+        double previousSpeed = 0;
+        for (int tick = 1; tick <= MonsterGame.WAVE_TICKS * 10; tick++) {
+            game.tick();
+            int stage = Math.min((tick - 1) / MonsterGame.WAVE_TICKS, 8);
+            check(game.wave() == stage + 1, "stage progression and final cap");
+            boolean spawn = (tick - 1) % MonsterGame.WAVE_TICKS % intervals[stage] == 0;
+            var first = game.lane(10).monsters;
+            var second = game.lane(20).monsters;
+            check(first.size() == (spawn ? 1 : 0) && first.size() == second.size(),
+                    "both lanes follow the spawn interval");
+            if (spawn) {
+                var monster = first.get(0);
+                check(monster.maxHp == expectedHp[stage] && second.get(0).maxHp == monster.maxHp,
+                        "both lanes use current stage HP");
+                check(first.get(0).speed == second.get(0).speed, "both lanes use current stage speed");
+                if (tick <= MonsterGame.WAVE_TICKS * 9 && (tick - 1) % MonsterGame.WAVE_TICKS == 0) {
+                    check(monster.speed > previousSpeed, "later stages increase movement speed");
+                    previousSpeed = monster.speed;
+                }
+                first.clear();
+                second.clear();
+            }
+        }
+        check(game.eliteSummon(10).success(), "stage-nine elite summon");
+        var elite = game.lane(20).monsters.get(0);
+        check(elite.maxHp == 129 && elite.speed < previousSpeed, "elite scales with stage and stays slower");
+    }
+
     public static void main(String[] args) {
         DiceGame dice = new DiceGame(10, 20, new ZeroRandom());
         MonsterGame game = new MonsterGame(dice, new ZeroRandom());
@@ -59,6 +92,7 @@ public final class MonsterGameTest {
         check(game.finished(), "eventual ending");
         check(game.winnerId() == 0 || game.winnerId() == 10 || game.winnerId() == 20, "valid winner");
         checkServerCombat();
+        checkWaveProgression();
         System.out.println("PASS: MonsterGame wave, elite, HP, serialization, ending");
     }
 }
