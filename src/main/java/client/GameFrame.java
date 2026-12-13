@@ -52,6 +52,7 @@ public class GameFrame extends JFrame {
 
     private final JPanel resultOverlay;
     private final JLabel matchResult = new JLabel();
+    private final JButton summonBtn = new JButton("소환");
     private final JButton eliteSummonBtn = new JButton(ELITE_SUMMON_LABEL);
     private final JButton returnButton = new JButton("대기실로 돌아가기");
     private boolean matchEnded;
@@ -101,9 +102,9 @@ public class GameFrame extends JFrame {
         bottomBoard.setDragLayer(dragLayer);
         bottomBoard.setBackgroundPanel(mainBgPanel, true);
 
-        JButton summonBtn = new JButton("소환");
         summonBtn.setFont(new Font("SansSerif", Font.BOLD, 15));
-        summonBtn.setPreferredSize(new Dimension(110, 40));
+        summonBtn.setPreferredSize(new Dimension(138, 40));
+        summonBtn.setEnabled(false);
 
         eliteSummonBtn.setFont(new Font("SansSerif", Font.BOLD, 14));
         eliteSummonBtn.setPreferredSize(new Dimension(176, 40));
@@ -114,7 +115,7 @@ public class GameFrame extends JFrame {
         btnPanel.add(eliteSummonBtn);
 
         summonBtn.addActionListener(e -> {
-            if (!matchEnded) NetworkClient.getInstance().send(Protocol.SUMMON);
+            if (!matchEnded && summonBtn.isEnabled()) NetworkClient.getInstance().send(Protocol.SUMMON);
         });
         eliteSummonBtn.addActionListener(e -> {
             if (!matchEnded && eliteSummonBtn.isEnabled()) NetworkClient.getInstance().send(Protocol.ELITE_SUMMON);
@@ -384,9 +385,9 @@ public class GameFrame extends JFrame {
     }
 
     private void updateSpLabel() {
-        // 소환 비용 표시 제거: 현재 보유 SP만 표시
         spLabel.setText("SP: " + mySp);
-        spLabel.repaint();
+        summonBtn.setText("소환 (" + mySummonCost + " SP)");
+        summonBtn.setEnabled(true);
     }
 
     // 서버 메시지 수신 및 보드 동기화
@@ -529,6 +530,7 @@ public class GameFrame extends JFrame {
     private void finishMatch(String result) {
         matchEnded = true;
         gameTimer.stop();
+        summonBtn.setEnabled(false);
         eliteSummonBtn.setEnabled(false);
         topBoard.finishMatch();
         bottomBoard.finishMatch();
