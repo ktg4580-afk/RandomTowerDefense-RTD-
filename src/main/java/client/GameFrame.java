@@ -48,6 +48,13 @@ public class GameFrame extends JFrame {
     private int mySummonCost = 0;
     private boolean spShortShown = false;
 
+    private final CardLayout actionLayout = new CardLayout();
+    private final JPanel actionPanel = new JPanel(actionLayout);
+    private final JLabel matchResult = new JLabel();
+    private final JButton returnButton = new JButton("대기실로 돌아가기");
+    private boolean matchEnded;
+    private String waitingRoomState;
+
     public GameFrame() {
         setTitle("RandomTowerDefense");
         setSize(500, 880);
@@ -113,16 +120,31 @@ public class GameFrame extends JFrame {
                 NetworkClient.getInstance().send(Protocol.ELITE_SUMMON)
         );
 
+        JPanel resultPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 2));
+        resultPanel.setOpaque(false);
+        matchResult.setFont(new Font("SansSerif", Font.BOLD, 16));
+        matchResult.setForeground(new Color(22, 39, 55));
+        returnButton.setEnabled(false);
+        returnButton.addActionListener(e -> {
+            new RoomScreen(waitingRoomState);
+            dispose();
+        });
+        resultPanel.add(matchResult);
+        resultPanel.add(returnButton);
+        actionPanel.setOpaque(false);
+        actionPanel.add(btnPanel, "playing");
+        actionPanel.add(resultPanel, "ended");
+
         JPanel myHeartsPanel = createHeartRowPanel(myHeartLabels);
 
         JPanel bottomFooterPanel = new JPanel();
         bottomFooterPanel.setLayout(new BoxLayout(bottomFooterPanel, BoxLayout.Y_AXIS));
         bottomFooterPanel.setOpaque(false);
         myHeartsPanel.setAlignmentX(Component.CENTER_ALIGNMENT);
-        btnPanel.setAlignmentX(Component.CENTER_ALIGNMENT);
+        actionPanel.setAlignmentX(Component.CENTER_ALIGNMENT);
         bottomFooterPanel.add(myHeartsPanel);
         bottomFooterPanel.add(Box.createVerticalStrut(4));
-        bottomFooterPanel.add(btnPanel);
+        bottomFooterPanel.add(actionPanel);
 
         JPanel bottomAreaPanel = new JPanel(new BorderLayout(0, 6));
         bottomAreaPanel.setOpaque(false);
@@ -302,6 +324,7 @@ public class GameFrame extends JFrame {
      * 주사위를 다른 칸으로 옮기면 중심이 바뀌므로 맞는 몬스터도 달라진다.
      */
     private void reportAuraHit(int diceId, double cx, double cy, double radius, int diceLevel) {
+        if (matchEnded) return;
         // 위쪽(상대) 보드의 주사위는 상대 클라이언트가 보고한다.
         if (cy < bulletLayer.getHeight() / 2.0) return;
         List<Integer> ids = mainBgPanel.monstersInCircle(true, cx, cy, radius);
@@ -321,14 +344,32 @@ public class GameFrame extends JFrame {
     private void handleServerMessage(String line) {
         System.out.println("[GameFrame 수신] " + line);
 
-        if (line.startsWith(Protocol.DICE_STATE + " ")) {
+        if (matchEnded) {
+            if (line.startsWith(Protocol.ROOM_STATE + " ")) {
+                String state = line.substring(Protocol.ROOM_STATE.length() + 1).strip();
+                String[] fields = state.split("\\s+", 4);
+                if (fields.length == 4 && "WAITING".equals(fields[2])) {
+                    waitingRoomState = state;
+                    returnButton.setEnabled(true);
+                }
+            }
+            return;
+        }
+
+        if (line.startsWith(Protocol.GAME_OVER + " ")) {
+            try {
+                int winnerId = Integer.parseInt(line.substring(Protocol.GAME_OVER.length()).strip());
+                int myId = NetworkClient.getInstance().getMyPlayerId();
+                finishMatch(winnerId == 0 ? "무승부" : winnerId == myId ? "승리" : "패배");
+            } catch (NumberFormatException ignored) {
+                // 잘못된 경기 결과는 표시하지 않는다.
+            }
+        } else if (line.startsWith(Protocol.DICE_STATE + " ")) {
             String payload = line.substring(
                     Protocol.DICE_STATE.length() + 1
             ).strip();
 
-            SwingUtilities.invokeLater(
-                    () -> parseAndApplyDiceState(payload)
-            );
+            parseAndApplyDiceState(payload);
 
         } else if (line.startsWith(Protocol.MONSTER_STATE + " ")) {
             String[] fields = line.split("\\s+", 6);
@@ -363,7 +404,10 @@ public class GameFrame extends JFrame {
                     Protocol.ERROR.length() + 1
             ).strip();
 
-            if ("GAME_INTERRUPTED".equals(errMsg)) bulletLayer.clearAttacks();
+            if ("GAME_INTERRUPTED".equals(errMsg)) {
+                finishMatch("상대방 퇴장");
+                return;
+            }
 
             if ("EMPTY_CELL".equals(errMsg)) {
                 System.out.println("[무시됨] 빈 칸 이동 불가");
@@ -414,6 +458,17 @@ public class GameFrame extends JFrame {
         }
     }
 
+    private void finishMatch(String result) {
+        matchEnded = true;
+        gameTimer.stop();
+        topBoard.finishMatch();
+        bottomBoard.finishMatch();
+        bulletLayer.finishMatch();
+        mainBgPanel.finishMatch();
+        matchResult.setText(result);
+        actionLayout.show(actionPanel, "ended");
+    }
+
     private void parseAndApplyDiceState(String data) {
         String[] tokens = data.split("\\s+");
 
@@ -437,29 +492,27 @@ public class GameFrame extends JFrame {
 
             int myId = NetworkClient.getInstance().getMyPlayerId();
 
-            SwingUtilities.invokeLater(() -> {
-                if (playerId == myId) {
-                    mySp = sp;
-                    mySummonCost = summonCost;
+            if (playerId == myId) {
+                mySp = sp;
+                mySummonCost = summonCost;
 
-                    // 실제로 소환 가능한 SP가 충전되면 안내 플래그 해제
-                    if (mySp >= mySummonCost) {
-                        spShortShown = false;
-                    }
-
-                    updateSpLabel();
-
-                    bottomBoard.updateBoardState(
-                            sp, summonCost, cellData
-                    );
-                    bottomBoard.repaint();
-                } else {
-                    topBoard.updateBoardState(
-                            sp, summonCost, cellData
-                    );
-                    topBoard.repaint();
+                // 실제로 소환 가능한 SP가 충전되면 안내 플래그 해제
+                if (mySp >= mySummonCost) {
+                    spShortShown = false;
                 }
-            });
+
+                updateSpLabel();
+
+                bottomBoard.updateBoardState(
+                        sp, summonCost, cellData
+                );
+                bottomBoard.repaint();
+            } else {
+                topBoard.updateBoardState(
+                        sp, summonCost, cellData
+                );
+                topBoard.repaint();
+            }
 
         } catch (Exception e) {
             System.out.println(

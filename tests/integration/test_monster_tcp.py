@@ -195,6 +195,27 @@ def main():
         a.send("/ELITE_SUMMON")
         a.expect("/ERROR GAME_NOT_STARTED")
         print("PASS: disconnect/leave interrupts game and rejects further actions")
+        b.send("/ROOM_JOIN 1")
+        b.expect("/ROOM_JOINED 1")
+        expected = "/ROOM_STATE 1 1 WAITING 1:NOT_READY 2:NOT_READY"
+        for client in (a, b):
+            client.expect(expected)
+        for client in (a, b):
+            client.send("/READY")
+        a.expect("/ROOM_STATE 1 1 WAITING 1:READY 2:READY")
+        a.send("/START_REQUEST")
+        for client in (a, b):
+            client.expect("/START 1")
+        for client in (a, b):
+            assert client.expect("/GAME_OVER ", timeout=24) == "/GAME_OVER 0"
+            client.expect(expected)
+        for client in (a, b):
+            client.send("/READY")
+        a.expect("/ROOM_STATE 1 1 WAITING 1:READY 2:READY")
+        a.send("/START_REQUEST")
+        for client in (a, b):
+            client.expect("/START 1")
+        print("PASS: both clients see a draw, readiness resets, and the same room can start again")
         print("PASS: real TCP monster and elite integration checks")
     finally:
         for client in CLIENTS:

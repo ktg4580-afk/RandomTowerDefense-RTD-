@@ -14,6 +14,10 @@ public class RoomScreen extends JFrame {
     private volatile boolean isTransitioning = false;
 
     public RoomScreen() {
+        this(null);
+    }
+
+    RoomScreen(String roomState) {
         setTitle("Dice Clash - Room");
         setSize(480, 400);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
@@ -69,6 +73,7 @@ public class RoomScreen extends JFrame {
         });
 
         NetworkClient.getInstance().setMessageListener(this::handleServerMessage);
+        if (roomState != null) parseAndDisplayRoomState(roomState);
         setVisible(true);
     }
 

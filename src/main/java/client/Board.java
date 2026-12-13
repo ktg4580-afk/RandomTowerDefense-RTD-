@@ -17,6 +17,7 @@ public class Board extends JPanel {
 
     private BulletLayerPanel bulletLayer;
     private DragLayerPanel dragLayer;
+    private boolean matchEnded;
     private MainBackgroundPanel backgroundPanel;
     private boolean ownLane = true;
 
@@ -104,6 +105,17 @@ public class Board extends JPanel {
             } else {
                 bulletLayer.addHomingBullet(start.x, start.y, target,
                         () -> backgroundPanel.getMonsterPoint(ownLane, monsterId), playerId, tick);
+            }
+        }
+    }
+
+    void finishMatch() {
+        matchEnded = true;
+        if (dragLayer != null) dragLayer.stopDrag();
+        for (BoardTile[] row : tiles) {
+            for (BoardTile tile : row) {
+                tile.cancelDrag();
+                tile.stopDiceAttacks();
             }
         }
     }
@@ -276,11 +288,17 @@ public class Board extends JPanel {
             return null;
         }
 
+        private void cancelDrag() {
+            if (!dragging) return;
+            dragging = false;
+            setBorder(new LineBorder(new Color(200, 200, 200), 2));
+        }
+
         private void setupMouseListeners(Board board) {
             java.awt.event.MouseAdapter listener = new java.awt.event.MouseAdapter() {
                 @Override
                 public void mousePressed(java.awt.event.MouseEvent event) {
-                    if (!SwingUtilities.isLeftMouseButton(event) || !hasDice()) return;
+                    if (board.matchEnded || !SwingUtilities.isLeftMouseButton(event) || !hasDice()) return;
                     dragging = true;
                     setBorder(new LineBorder(new Color(70, 130, 180), 2));
 
@@ -306,8 +324,7 @@ public class Board extends JPanel {
                 @Override
                 public void mouseReleased(java.awt.event.MouseEvent event) {
                     if (!SwingUtilities.isLeftMouseButton(event) || !dragging) return;
-                    dragging = false;
-                    setBorder(new LineBorder(new Color(200, 200, 200), 2));
+                    cancelDrag();
 
                     if (board.dragLayer != null) {
                         board.dragLayer.stopDrag();
@@ -374,11 +391,14 @@ public class Board extends JPanel {
             repaint();
         }
 
-        public void clearDice() {
+        private void stopDiceAttacks() {
             if (currentBasicDice != null) currentBasicDice.stopAttack();
             if (currentRapidDice != null) currentRapidDice.stopAttack();
             if (currentSlowDice != null) currentSlowDice.stopAttack();
+        }
 
+        public void clearDice() {
+            stopDiceAttacks();
             removeDiceForMove();
         }
 
