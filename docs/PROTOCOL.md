@@ -8,13 +8,14 @@
 |---|---|---|---|
 | 사용자 등록 | C→S | `/JOIN Player1` | 서버 닉네임 등록 |
 | 사용자 등록 성공 | S→C | `/JOIN_OK 1` | 서버 내 고유 플레이어 ID (전역 ID) |
+| 빠른 입장 | C→S | `/ROOM_QUICK_JOIN` | 남은 자리가 있는 대기실 중 무작위로 입장. 없으면 새 방 생성 |
 | 방 목록 요청 | C→S | `/ROOM_LIST` | 방 목록 조회 |
 | 방 목록 응답 | S→C | `/ROOM_LIST_RESULT 1:RoomA:1/2:WAITING 2:RoomB:2/2:PLAYING` | 각각 `방ID:방이름:인원:상태`, 항목은 공백 구분. 방이 없으면 `/ROOM_LIST_RESULT`만 전송 |
 | 방 생성 | C→S | `/ROOM_CREATE RoomA` | 방 생성 및 생성자 입장 |
 | 방 생성 성공 | S→C | `/ROOM_CREATED 1` | 생성된 방 ID |
 | 방 입장 | C→S | `/ROOM_JOIN 1` | 지정한 방 입장 |
 | 방 입장 성공 | S→C | `/ROOM_JOINED 1` | 참가한 방 ID |
-| 방 상태 | S→방원 | `/ROOM_STATE 1 1 WAITING 1:READY 2:NOT_READY` | `방ID 방장ID 상태 플레이어ID:준비상태 ...` |
+| 방 상태 | S→방원 | `/ROOM_STATE 1 1 WAITING 1:READY:Player1 2:NOT_READY:Player2` | `방ID 방장ID 상태 플레이어ID:준비상태:닉네임 ...` |
 | 준비/준비 취소 | C→S | `/READY`, `/UNREADY` | 본인 준비 상태 변경 |
 | 방장 시작 요청 | C→S | `/START_REQUEST` | 서버가 방장·정원·READY 여부 검증 |
 | 시작 승인 | S→방원 | `/START 1` | 방 ID 포함. 현재는 시작 알림까지만 구현됨 |

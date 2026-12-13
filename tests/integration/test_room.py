@@ -12,8 +12,8 @@ class C:
  def close(self): self.s.close()
 try:
  a=C('alpha'); b=C('beta'); c=C('gamma');d=C('delta'); print('registered')
- a.send('/ROOM_CREATE RoomA');a.expect('/ROOM_CREATED 1');a.expect('/ROOM_STATE 1 1 WAITING 1:NOT_READY')
- b.send('/ROOM_CREATE RoomB');b.expect('/ROOM_CREATED 2');b.expect('/ROOM_STATE 2 2 WAITING 2:NOT_READY')
+ a.send('/ROOM_CREATE RoomA');a.expect('/ROOM_CREATED 1');a.expect('/ROOM_STATE 1 1 WAITING 1:NOT_READY:alpha')
+ b.send('/ROOM_CREATE RoomB');b.expect('/ROOM_CREATED 2');b.expect('/ROOM_STATE 2 2 WAITING 2:NOT_READY:beta')
  c.send('/ROOM_LIST'); print('list:',c.expect('/ROOM_LIST_RESULT'))
  c.send('/ROOM_JOIN 1'); c.expect('/ROOM_JOINED 1');c.expect('/ROOM_STATE 1 1 WAITING');a.expect('/ROOM_STATE 1 1 WAITING')
  d.send('/ROOM_JOIN 1');d.expect('/ERROR ROOM_FULL')
@@ -29,6 +29,19 @@ try:
  b.send('/CHAT HELLO');b.expect('/CHAT 2 HELLO');d.expect('/CHAT 2 HELLO')
  a.send('/ROOM_LEAVE');a.expect('/ROOM_LEFT 1')
  d.send('/ROOM_LIST'); x=d.expect('/ROOM_LIST_RESULT');assert '1:RoomA' not in x
+ c.send('/ROOM_QUICK_JOIN')
+ c.expect('/ROOM_CREATED 3'); c.expect('/ROOM_STATE 3 3 WAITING 3:NOT_READY:gamma')
+ a.send('/ROOM_QUICK_JOIN')
+ a.expect('/ROOM_JOINED 3')
+ a.expect('/ROOM_STATE 3 3 WAITING 3:NOT_READY:gamma 1:NOT_READY:alpha')
+ c.expect('/ROOM_STATE 3 ')
+ c.send('/ROOM_LEAVE'); c.expect('/ROOM_LEFT 3')
+ a.expect('/PLAYER_LEFT 3'); a.expect('/ROOM_STATE 3 1 WAITING 1:NOT_READY:alpha')
+ b.send('/ROOM_LEAVE'); b.expect('/ROOM_LEFT 2')
+ d.expect('/PLAYER_LEFT 2'); d.expect('/ROOM_STATE 2 4 WAITING 4:NOT_READY:delta')
+ c.send('/ROOM_QUICK_JOIN')
+ assert c.expect('/ROOM_JOINED ') in ('/ROOM_JOINED 2', '/ROOM_JOINED 3')
+ print('PASS: quick join creates a room, skips full rooms, and host transfers with nicknames')
  print('PASS: registration, independent rooms, room list, full room, host, ready, start, interruption, chat isolation, cleanup')
 finally:
  for x in ['a','b','c','d']:

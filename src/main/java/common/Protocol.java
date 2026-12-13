@@ -11,6 +11,7 @@ public final class Protocol {
     public static final String CHAT = "/CHAT";
     public static final String PLAYER_LEFT = "/PLAYER_LEFT";
     public static final String ERROR = "/ERROR";
+    public static final String ROOM_QUICK_JOIN = "/ROOM_QUICK_JOIN";
     public static final String ROOM_LIST = "/ROOM_LIST";
     public static final String ROOM_LIST_RESULT = "/ROOM_LIST_RESULT";
     public static final String ROOM_CREATE = "/ROOM_CREATE";

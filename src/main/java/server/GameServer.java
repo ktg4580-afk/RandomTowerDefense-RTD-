@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ThreadLocalRandom;
 
 public final class GameServer {
     private static final int SP_REGEN_INTERVAL_TICKS = 3;
@@ -72,6 +73,21 @@ public final class GameServer {
             StringBuilder list = new StringBuilder(Protocol.ROOM_LIST_RESULT);
             for (GameRoom room : rooms.values()) list.append(' ').append(room.summary());
             client.send(list.toString());
+        }
+    }
+
+    void quickJoin(ClientHandler client) {
+        synchronized (lock) {
+            if (!registered(client)) return;
+            if (client.getRoom() != null) { client.send(Protocol.ERROR + " ALREADY_IN_ROOM"); return; }
+
+            List<GameRoom> available = rooms.values().stream().filter(GameRoom::canJoin).toList();
+            if (available.isEmpty()) {
+                createRoom(client, "대전방" + nextRoomId);
+            } else {
+                int index = ThreadLocalRandom.current().nextInt(available.size());
+                joinRoom(client, Integer.toString(available.get(index).id));
+            }
         }
     }
 

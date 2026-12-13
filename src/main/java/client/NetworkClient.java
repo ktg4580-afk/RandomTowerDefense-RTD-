@@ -9,8 +9,7 @@ import javax.swing.SwingUtilities;
 
 public class NetworkClient {
     private static NetworkClient instance;
-    private Socket socket;
-    private PrintWriter out;
+    private volatile PrintWriter out;
     private Consumer<String> messageListener;
     private int myPlayerId;
     
@@ -37,16 +36,24 @@ public class NetworkClient {
     public int getMyPlayerId() { return myPlayerId; }
     public void setMyPlayerId(int id) { this.myPlayerId = id; }
 
-    public void connect(String host, int port, String nickname) throws IOException {
-        socket = new Socket(host, port);
-        BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
-        out = new PrintWriter(new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8), true);
+    public void connect(String host, int port, String nickname, Runnable onDisconnect) throws IOException {
+        Socket socket = new Socket(host, port);
+        BufferedReader in;
+        PrintWriter writer;
+        try {
+            in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
+            writer = new PrintWriter(new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8), true);
+        } catch (IOException ex) {
+            socket.close();
+            throw ex;
+        }
+        out = writer;
 
         // 서버 접속 직후 이름 등록 요청
         send(Protocol.JOIN + " " + nickname);
 
         new Thread(() -> {
-            try {
+            try (socket; in; writer) {
                 String line;
                 while ((line = in.readLine()) != null) {
                     final String msg = line;
@@ -56,11 +63,18 @@ public class NetworkClient {
                 }
             } catch (IOException e) {
                 System.out.println("서버 연결 종료: " + e.getMessage());
+            } finally {
+                SwingUtilities.invokeLater(() -> {
+                    if (out != writer) return;
+                    out = null;
+                    onDisconnect.run();
+                });
             }
-        }).start();
+        }, "network-reader").start();
     }
 
     public void send(String msg) {
-        if (out != null) out.println(msg);
+        PrintWriter writer = out;
+        if (writer != null) writer.println(msg);
     }
 }

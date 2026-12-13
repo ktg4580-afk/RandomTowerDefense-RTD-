@@ -197,12 +197,12 @@ def main():
         print("PASS: disconnect/leave interrupts game and rejects further actions")
         b.send("/ROOM_JOIN 1")
         b.expect("/ROOM_JOINED 1")
-        expected = "/ROOM_STATE 1 1 WAITING 1:NOT_READY 2:NOT_READY"
+        expected = "/ROOM_STATE 1 1 WAITING 1:NOT_READY:wave_alpha 2:NOT_READY:wave_beta"
         for client in (a, b):
             client.expect(expected)
         for client in (a, b):
             client.send("/READY")
-        a.expect("/ROOM_STATE 1 1 WAITING 1:READY 2:READY")
+        a.expect("/ROOM_STATE 1 1 WAITING 1:READY:wave_alpha 2:READY:wave_beta")
         a.send("/START_REQUEST")
         for client in (a, b):
             client.expect("/START 1")
@@ -211,7 +211,7 @@ def main():
             client.expect(expected)
         for client in (a, b):
             client.send("/READY")
-        a.expect("/ROOM_STATE 1 1 WAITING 1:READY 2:READY")
+        a.expect("/ROOM_STATE 1 1 WAITING 1:READY:wave_alpha 2:READY:wave_beta")
         a.send("/START_REQUEST")
         for client in (a, b):
             client.expect("/START 1")

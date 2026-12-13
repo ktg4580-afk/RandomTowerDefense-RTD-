@@ -59,6 +59,7 @@ public class RoomScreen extends JFrame {
         startBtn.setFocusPainted(false);
         startBtn.setOpaque(true);
         startBtn.setBorderPainted(false);
+        startBtn.setEnabled(false);
         startBtn.addActionListener(e -> NetworkClient.getInstance().send(Protocol.START_REQUEST));
 
         bottomPanel.add(readyBtn);
@@ -100,29 +101,30 @@ public class RoomScreen extends JFrame {
 
     private void parseAndDisplayRoomState(String data) {
         String[] tokens = data.split("\\s+");
+        if (tokens.length < 3) return;
+        String hostId = tokens[1];
         String myPlayerId = Integer.toString(NetworkClient.getInstance().getMyPlayerId());
         Boolean myServerReady = null;
 
         StringBuilder sb = new StringBuilder("<html><div style='text-align: center;'>");
         sb.append("<b>참가자 명단</b><br><br>");
 
-        for (String token : tokens) {
-            if (token.contains(":")) {
-                String[] userParts = token.split(":");
-                String playerName = userParts[0];
-                String state = userParts[1];
-                boolean ready = "READY".equals(state);
+        for (int index = 3; index < tokens.length; index++) {
+            String[] member = tokens[index].split(":", 3);
+            if (member.length < 2) continue;
+            String playerId = member[0];
+            boolean mine = playerId.equals(myPlayerId);
+            boolean ready = "READY".equals(member[1]);
+            String nickname = member.length == 3 ? member[2]
+                    : mine ? NetworkClient.getInstance().getMyNickname() : "플레이어 " + playerId;
+            if (mine) myServerReady = ready;
 
-                String displayName = "플레이어 " + playerName;
-                if (playerName.equals(myPlayerId)) {
-                    displayName = NetworkClient.getInstance().getMyNickname() + " (나)";
-                    myServerReady = ready;
-                }
-
-                sb.append("• <b>").append(displayName).append("</b> : ")
-                  .append(ready ? "<font color='green'><b>준비 완료</b></font>" : "<font color='gray'>대기 중</font>")
-                  .append("<br>");
-            }
+            sb.append("• <b>").append(nickname);
+            if (mine) sb.append(" (나)");
+            sb.append("</b>");
+            if (playerId.equals(hostId)) sb.append(" <b><font color='#8A5200'>[방장]</font></b>");
+            sb.append(" : ").append(ready ? "<font color='green'><b>준비 완료</b></font>"
+                    : "<font color='gray'>대기 중</font>").append("<br>");
         }
         sb.append("</div></html>");
 
@@ -130,6 +132,7 @@ public class RoomScreen extends JFrame {
         SwingUtilities.invokeLater(() -> {
             if (isTransitioning) return;
             statusLabel.setText(sb.toString());
+            startBtn.setEnabled(hostId.equals(myPlayerId));
             if (resolvedMyReady != null) {
                 isReady = resolvedMyReady;
                 updateReadyButtonUI();
