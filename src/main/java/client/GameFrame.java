@@ -7,6 +7,7 @@ import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
+import java.awt.event.MouseAdapter;
 import java.io.File;
 import java.net.URL;
 import java.util.List;
@@ -48,8 +49,7 @@ public class GameFrame extends JFrame {
     private int mySummonCost = 0;
     private boolean spShortShown = false;
 
-    private final CardLayout actionLayout = new CardLayout();
-    private final JPanel actionPanel = new JPanel(actionLayout);
+    private final JPanel resultOverlay;
     private final JLabel matchResult = new JLabel();
     private final JButton returnButton = new JButton("대기실로 돌아가기");
     private boolean matchEnded;
@@ -112,28 +112,15 @@ public class GameFrame extends JFrame {
         btnPanel.add(summonBtn);
         btnPanel.add(eliteSummonBtn);
 
-        // 실제 소환과 SP 차감은 서버에서 처리
-        summonBtn.addActionListener(e ->
-                NetworkClient.getInstance().send(Protocol.SUMMON)
-        );
-        eliteSummonBtn.addActionListener(e ->
-                NetworkClient.getInstance().send(Protocol.ELITE_SUMMON)
-        );
-
-        JPanel resultPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 2));
-        resultPanel.setOpaque(false);
-        matchResult.setFont(new Font("SansSerif", Font.BOLD, 16));
-        matchResult.setForeground(new Color(22, 39, 55));
-        returnButton.setEnabled(false);
-        returnButton.addActionListener(e -> {
-            new RoomScreen(waitingRoomState);
-            dispose();
+        summonBtn.addActionListener(e -> {
+            if (!matchEnded) NetworkClient.getInstance().send(Protocol.SUMMON);
         });
-        resultPanel.add(matchResult);
-        resultPanel.add(returnButton);
-        actionPanel.setOpaque(false);
-        actionPanel.add(btnPanel, "playing");
-        actionPanel.add(resultPanel, "ended");
+        eliteSummonBtn.addActionListener(e -> {
+            if (!matchEnded) NetworkClient.getInstance().send(Protocol.ELITE_SUMMON);
+        });
+
+        resultOverlay = createResultOverlay();
+        setGlassPane(resultOverlay);
 
         JPanel myHeartsPanel = createHeartRowPanel(myHeartLabels);
 
@@ -141,10 +128,10 @@ public class GameFrame extends JFrame {
         bottomFooterPanel.setLayout(new BoxLayout(bottomFooterPanel, BoxLayout.Y_AXIS));
         bottomFooterPanel.setOpaque(false);
         myHeartsPanel.setAlignmentX(Component.CENTER_ALIGNMENT);
-        actionPanel.setAlignmentX(Component.CENTER_ALIGNMENT);
+        btnPanel.setAlignmentX(Component.CENTER_ALIGNMENT);
         bottomFooterPanel.add(myHeartsPanel);
         bottomFooterPanel.add(Box.createVerticalStrut(4));
-        bottomFooterPanel.add(actionPanel);
+        bottomFooterPanel.add(btnPanel);
 
         JPanel bottomAreaPanel = new JPanel(new BorderLayout(0, 6));
         bottomAreaPanel.setOpaque(false);
@@ -212,6 +199,52 @@ public class GameFrame extends JFrame {
 
         add(layeredPane);
         setVisible(true);
+    }
+
+    private JPanel createResultOverlay() {
+        JPanel overlay = new JPanel(new GridBagLayout()) {
+            @Override
+            protected void paintComponent(Graphics graphics) {
+                super.paintComponent(graphics);
+                graphics.setColor(new Color(10, 22, 38, 165));
+                graphics.fillRect(0, 0, getWidth(), getHeight());
+            }
+        };
+        overlay.setOpaque(false);
+        // 팝업 바깥으로 클릭이 전달되지 않도록 한다.
+        overlay.addMouseListener(new MouseAdapter() {});
+
+        JPanel popup = new JPanel(new BorderLayout(0, 20));
+        popup.setBackground(new Color(252, 253, 255));
+        popup.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(new Color(166, 187, 211)),
+                BorderFactory.createEmptyBorder(24, 30, 28, 30)
+        ));
+
+        JLabel heading = new JLabel("경기 종료", SwingConstants.CENTER);
+        heading.setFont(new Font("SansSerif", Font.BOLD, 15));
+        heading.setForeground(new Color(74, 91, 111));
+        popup.add(heading, BorderLayout.NORTH);
+
+        matchResult.setHorizontalAlignment(SwingConstants.CENTER);
+        matchResult.setFont(new Font("SansSerif", Font.BOLD, 44));
+        matchResult.setForeground(new Color(22, 39, 55));
+        popup.add(matchResult, BorderLayout.CENTER);
+
+        returnButton.setFont(new Font("SansSerif", Font.BOLD, 15));
+        returnButton.setPreferredSize(new Dimension(210, 42));
+        returnButton.setEnabled(false);
+        returnButton.addActionListener(e -> {
+            new RoomScreen(waitingRoomState);
+            dispose();
+        });
+        JPanel buttonRow = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 0));
+        buttonRow.setOpaque(false);
+        buttonRow.add(returnButton);
+        popup.add(buttonRow, BorderLayout.SOUTH);
+
+        overlay.add(popup);
+        return overlay;
     }
 
     private void loadStageIcons() {
@@ -350,7 +383,10 @@ public class GameFrame extends JFrame {
                 String[] fields = state.split("\\s+", 4);
                 if (fields.length == 4 && "WAITING".equals(fields[2])) {
                     waitingRoomState = state;
-                    returnButton.setEnabled(true);
+                    if (!returnButton.isEnabled()) {
+                        returnButton.setEnabled(true);
+                        returnButton.requestFocusInWindow();
+                    }
                 }
             }
             return;
@@ -466,7 +502,8 @@ public class GameFrame extends JFrame {
         bulletLayer.finishMatch();
         mainBgPanel.finishMatch();
         matchResult.setText(result);
-        actionLayout.show(actionPanel, "ended");
+        resultOverlay.setVisible(true);
+        getRootPane().setDefaultButton(returnButton);
     }
 
     private void parseAndApplyDiceState(String data) {
