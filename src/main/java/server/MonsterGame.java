@@ -159,12 +159,20 @@ final class MonsterGame {
         nextSpawnMs += rules.spawnIntervalMs();
     }
 
+    private int requiredKills() {
+        return FIRST_WAVE_KILLS + (wave - 1) * EXTRA_KILLS_PER_WAVE;
+    }
+
+    String waveProgress() {
+        int goal = wave == WAVES.size() ? 0 : requiredKills();
+        return Protocol.WAVE_PROGRESS + " " + basicKillsThisWave + " " + goal;
+    }
+
     private void rewardKill(Lane lane, Monster monster) {
         diceGame.player(lane.playerId).sp += monster.elite ? KILL_REWARD * 3 : KILL_REWARD;
         if (monster.elite || wave == WAVES.size()) return;
 
-        int requiredKills = FIRST_WAVE_KILLS + (wave - 1) * EXTRA_KILLS_PER_WAVE;
-        if (++basicKillsThisWave == requiredKills) {
+        if (++basicKillsThisWave == requiredKills()) {
             wave++;
             basicKillsThisWave = 0;
             nextSpawnMs = Math.min(nextSpawnMs, currentWave().spawnIntervalMs());

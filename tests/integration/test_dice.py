@@ -63,6 +63,7 @@ try:
         s2 = next_state(c, 2)
         assert s1[2:4] == ['100', '10'] and s2[2:4] == ['100', '10']
         c.expect('/ROOM_STATE 1 1 PLAYING')
+        assert c.expect('/WAVE_PROGRESS ') == '/WAVE_PROGRESS 0 20'
     a.send('/SUMMON')
     for c in [a, b]:
         first = next_state(c, 1)

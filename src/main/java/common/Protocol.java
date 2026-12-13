@@ -30,6 +30,7 @@ public final class Protocol {
     public static final String UPGRADE = "/UPGRADE";
     public static final String DICE_STATE = "/DICE_STATE";
     public static final String ELITE_SUMMON = "/ELITE_SUMMON";
+    public static final String WAVE_PROGRESS = "/WAVE_PROGRESS";
     public static final String ATTACK = "/ATTACK";
     /** 클라이언트 -> 서버: 범위 주사위 원 안의 몬스터 보고. "/AURA_HIT <주사위 레벨> <몬스터 id>..." */
     public static final String AURA_HIT = "/AURA_HIT";

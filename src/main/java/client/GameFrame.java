@@ -32,6 +32,7 @@ public class GameFrame extends JFrame {
     private ImageIcon heartEmptyIcon;
 
     private JPanel stageBarPanel;
+    private final JLabel waveProgressLabel = new JLabel(" ", SwingConstants.CENTER);
     private final JLabel[] stageLabels = new JLabel[STAGE_COUNT];
     private final ImageIcon[] stageIcons = new ImageIcon[STAGE_COUNT];
     private int currentStageLevel = 1;
@@ -156,6 +157,12 @@ public class GameFrame extends JFrame {
         // 화면 최상단 가운데 1~9 스테이지 캐릭터 표시 바
         stageBarPanel = createStageBarPanel();
         layeredPane.add(stageBarPanel, JLayeredPane.MODAL_LAYER);
+        waveProgressLabel.setFont(new Font("SansSerif", Font.BOLD, 13));
+        waveProgressLabel.setForeground(new Color(22, 39, 55));
+        waveProgressLabel.setOpaque(true);
+        waveProgressLabel.setBackground(new Color(245, 250, 255));
+        waveProgressLabel.setVisible(false);
+        layeredPane.add(waveProgressLabel, JLayeredPane.MODAL_LAYER);
         setStageLevel(1);
         layoutStageBar(layeredPane);
 
@@ -276,6 +283,9 @@ public class GameFrame extends JFrame {
         int x = Math.max(0, (containerWidth - totalWidth) / 2);
         int y = 6;
         stageBarPanel.setBounds(x, y, totalWidth, totalHeight);
+        int progressWidth = 264;
+        waveProgressLabel.setBounds((containerWidth - progressWidth) / 2,
+                y + totalHeight + 2, progressWidth, 24);
         stageBarPanel.revalidate();
         stageBarPanel.repaint();
     }
@@ -432,6 +442,19 @@ public class GameFrame extends JFrame {
                 setStageLevel(wave);
             } catch (NumberFormatException ignored) {
                 // 잘못된 몬스터 상태는 무시한다.
+            }
+        } else if (line.startsWith(Protocol.WAVE_PROGRESS + " ")) {
+            String[] fields = line.split("\\s+");
+            if (fields.length != 3) return;
+            try {
+                int kills = Integer.parseInt(fields[1]);
+                int goal = Integer.parseInt(fields[2]);
+                if (kills < 0 || goal < 0 || kills > goal) return;
+                waveProgressLabel.setText(goal == 0 ? "최종 라운드"
+                        : "다음 라운드까지 · 일반 몬스터 " + kills + " / " + goal);
+                waveProgressLabel.setVisible(true);
+            } catch (NumberFormatException ignored) {
+                // 잘못된 진행도는 표시하지 않는다.
             }
         } else if (line.startsWith(Protocol.ATTACK + " ")) {
             String[] fields = line.split("\\s+");

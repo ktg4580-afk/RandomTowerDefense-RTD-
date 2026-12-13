@@ -144,9 +144,11 @@ public final class GameServer {
             room.game = new DiceGame(room.members.get(0).getId(), room.members.get(1).getId());
             room.monsters = new MonsterGame(room.game);
             room.started = true;
+            room.lastWaveProgress = null;
             broadcast(room, Protocol.START + " " + room.id);
             broadcastDiceState(room);
             roomState(room);
+            broadcastWaveProgress(room);
             System.out.println("[SERVER] Room " + room.id + " started (gameplay pending)");
         }
     }
@@ -227,6 +229,13 @@ public final class GameServer {
         for (String state : room.monsters.states()) broadcast(room, state);
     }
 
+    private void broadcastWaveProgress(GameRoom room) {
+        String progress = room.monsters.waveProgress();
+        if (progress.equals(room.lastWaveProgress)) return;
+        room.lastWaveProgress = progress;
+        broadcast(room, progress);
+    }
+
     private void tickMonsters() {
         synchronized (lock) {
             for (GameRoom room : rooms.values()) {
@@ -238,6 +247,7 @@ public final class GameServer {
                 broadcastMonsterState(room);
                 broadcastDiceState(room);
                 for (String event : room.monsters.attackEvents()) broadcast(room, event);
+                broadcastWaveProgress(room);
                 if (room.monsters.finished()) {
                     broadcast(room, Protocol.GAME_OVER + " " + room.monsters.winnerId());
                     room.started = false;
@@ -269,6 +279,7 @@ public final class GameServer {
             if (room.monsters.auraHit(client.getId(), level, monsterIds)) {
                 broadcastMonsterState(room);
                 broadcastDiceState(room);
+                broadcastWaveProgress(room);
             }
         }
     }

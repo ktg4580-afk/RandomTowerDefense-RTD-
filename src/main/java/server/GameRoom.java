@@ -11,6 +11,7 @@ final class GameRoom {
     boolean started;
     DiceGame game;
     MonsterGame monsters;
+    String lastWaveProgress;
 
     GameRoom(int id, String title, ClientHandler creator) {
         this.id = id;

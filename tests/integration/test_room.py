@@ -21,7 +21,7 @@ try:
  a.send('/START_REQUEST');a.expect('/ERROR PLAYERS_NOT_READY')
  a.send('/READY');a.expect('/ROOM_STATE 1 1 WAITING');c.expect('/ROOM_STATE 1 1 WAITING')
  c.send('/READY');c.expect('/ROOM_STATE 1 1 WAITING');a.expect('/ROOM_STATE 1 1 WAITING')
- a.send('/START_REQUEST');a.expect('/START 1');a.expect('/DICE_STATE 1 ');a.expect('/DICE_STATE 3 ');a.expect('/ROOM_STATE 1 1 PLAYING');c.expect('/START 1');c.expect('/DICE_STATE 1 ');c.expect('/DICE_STATE 3 ');c.expect('/ROOM_STATE 1 1 PLAYING')
+ a.send('/START_REQUEST');a.expect('/START 1');a.expect('/DICE_STATE 1 ');a.expect('/DICE_STATE 3 ');a.expect('/ROOM_STATE 1 1 PLAYING');a.expect('/WAVE_PROGRESS 0 20');c.expect('/START 1');c.expect('/DICE_STATE 1 ');c.expect('/DICE_STATE 3 ');c.expect('/ROOM_STATE 1 1 PLAYING');c.expect('/WAVE_PROGRESS 0 20')
  d.send('/ROOM_JOIN 1');d.expect('/ERROR GAME_ALREADY_STARTED')
  c.send('/ROOM_LEAVE');c.expect('/ROOM_LEFT 1');a.expect('/PLAYER_LEFT 3');a.expect('/ERROR GAME_INTERRUPTED');a.expect('/ROOM_STATE 1 1 WAITING')
  b.send('/READY');b.expect('/ROOM_STATE 2 2 WAITING')

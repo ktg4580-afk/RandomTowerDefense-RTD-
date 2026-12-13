@@ -49,6 +49,10 @@ public final class MonsterGameTest {
             int kills = (dice.player(10).sp + dice.player(20).sp - 200) / MonsterGame.KILL_REWARD;
             if (expectedWave < 9 && kills >= totalKillsToAdvance[expectedWave - 1]) expectedWave++;
             check(game.wave() == expectedWave, "wave changes only at the combined kill threshold");
+            int completedKills = expectedWave == 1 ? 0 : totalKillsToAdvance[expectedWave - 2];
+            String progress = expectedWave == 9 ? "/WAVE_PROGRESS 0 0"
+                    : "/WAVE_PROGRESS " + (kills - completedKills) + " " + (10 + expectedWave * 10);
+            check(game.waveProgress().equals(progress), "shared progress resets at each wave");
             var first = game.lane(10).monsters;
             var second = game.lane(20).monsters;
             check(first.size() == second.size(), "both lanes spawn together");
