@@ -62,7 +62,7 @@ public class MainBackgroundPanel extends JPanel {
     private BufferedImage cloudsImage;
 
     private record Monster(int id, String type, int hp, int maxHp, double position,
-                           double previousPosition, double targetPosition, long movementStarted, long hitAt) {
+                           double previousPosition, double targetPosition, long movementStarted, long hitAt, int tick) {
         boolean isElite() {
             return "ELITE".equals(type);
         }
@@ -130,6 +130,7 @@ public class MainBackgroundPanel extends JPanel {
         if (fields.length < 7) return;
         try {
             int playerId = Integer.parseInt(fields[1]);
+            int tick = Integer.parseInt(fields[4]);
             int count = Integer.parseInt(fields[6]);
             if (count != fields.length - 7) return;
 
@@ -148,15 +149,21 @@ public class MainBackgroundPanel extends JPanel {
                 if (hp <= 0 || hp > maxHp || position < 0 || position > Protocol.MONSTER_PATH_LENGTH) return;
 
                 Monster previous = findMonster(ownLane, id);
+                long hitAt = previous == null ? now - 2 * HIT_POSE_NANOS - 1
+                        : hp < previous.hp() ? now : previous.hitAt();
+                aliveIds.add(id);
+
+                if (previous != null && previous.tick() == tick) {
+                    monsters.add(new Monster(id, type, hp, maxHp, previous.position(),
+                            previous.previousPosition(), previous.targetPosition(),
+                            previous.movementStarted(), hitAt, tick));
+                    continue;
+                }
+
                 double currentDisplayed = previous == null ? position : previous.displayedPosition(now);
                 double stepPerTick = "ELITE".equals(type) ? 0.45 : 1.0;
                 double nextTarget = Math.min(Protocol.MONSTER_PATH_LENGTH, position + stepPerTick);
-                long started = now;
-                long hitAt = previous == null ? now - 2 * HIT_POSE_NANOS - 1
-                        : hp < previous.hp() ? now : previous.hitAt();
-
-                aliveIds.add(id);
-                monsters.add(new Monster(id, type, hp, maxHp, position, currentDisplayed, nextTarget, started, hitAt));
+                monsters.add(new Monster(id, type, hp, maxHp, position, currentDisplayed, nextTarget, now, hitAt, tick));
             }
             if (ownLane) ownMonsters = monsters;
             else opponentMonsters = monsters;

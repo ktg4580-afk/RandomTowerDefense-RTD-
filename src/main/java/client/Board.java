@@ -148,7 +148,7 @@ public class Board extends JPanel {
                         continue;
                     }
 
-                    tile.clearDice();
+                    tile.stopDiceAttacks();
 
                     if ("BASIC".equals(type)) {
                         BasicDice dice = new BasicDice(this.bulletLayer, this.backgroundPanel, tile, level);
@@ -159,11 +159,12 @@ public class Board extends JPanel {
                     } else if ("SLOW".equals(type)) {
                         SlowDice dice = new SlowDice(this.bulletLayer, this.backgroundPanel, tile, level);
                         tile.setSlowDice(dice);
+                    } else {
+                        tile.removeDiceForMove();
                     }
                 }
             }
         }
-        repaint();
     }
 
     public boolean spawnRandomDice(BulletLayerPanel bulletLayer) {

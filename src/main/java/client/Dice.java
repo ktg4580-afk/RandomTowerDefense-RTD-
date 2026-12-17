@@ -6,8 +6,11 @@ import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.geom.Point2D;
 import java.awt.image.BufferedImage;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 public abstract class Dice {
+    private static final Map<String, ImageIcon> ICONS = new ConcurrentHashMap<>();
     protected ImageIcon diceIcon;
     protected Timer attackTimer;
     protected BulletLayerPanel bulletLayer;
@@ -100,6 +103,10 @@ public abstract class Dice {
     }
 
     protected ImageIcon createHalfDiceIcon(String imagePath) {
+        return ICONS.computeIfAbsent(imagePath, Dice::loadHalfDiceIcon);
+    }
+
+    private static ImageIcon loadHalfDiceIcon(String imagePath) {
         try {
             ImageIcon originalIcon = new ImageIcon(imagePath);
             Image img = originalIcon.getImage();

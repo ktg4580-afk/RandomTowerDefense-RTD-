@@ -578,12 +578,10 @@ public class GameFrame extends JFrame {
                 bottomBoard.updateBoardState(
                         sp, summonCost, cellData
                 );
-                bottomBoard.repaint();
             } else {
                 topBoard.updateBoardState(
                         sp, summonCost, cellData
                 );
-                topBoard.repaint();
             }
 
         } catch (Exception e) {
