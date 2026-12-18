@@ -19,22 +19,23 @@ final class MonsterGame {
     static final int PATH_LENGTH = Protocol.MONSTER_PATH_LENGTH;
     static final int KILL_REWARD = 5;
     static final String ELITE_TYPE = "ELITE";
-    static final double ELITE_SPEED = 0.45; // 일반 몹(1.0)보다 느린 이동속도
+    static final double ELITE_SPEED = 0.48; // 일반 몹보다 느리지만 압박감 유지
     /** 원형 범위(오라)로만 공격하는 주사위의 서버 타입 이름. DiceGame.TYPES 안의 이름과 같아야 한다. */
     static final String AURA_TYPE = "SLOW";
 
     private record Wave(int basicHp, double basicSpeed, int spawnIntervalMs) {}
 
+    // 계속 소환·합성한다는 가정 기준: 초반은 여유 있게, 중반 이후 점진 상승
     private static final List<Wave> WAVES = List.of(
-            new Wave(9, 1.00, 2400),
-            new Wave(13, 1.05, 2200),
-            new Wave(18, 1.10, 2000),
-            new Wave(24, 1.18, 1800),
-            new Wave(31, 1.26, 1600),
-            new Wave(39, 1.35, 1450),
-            new Wave(48, 1.45, 1300),
-            new Wave(58, 1.55, 1150),
-            new Wave(70, 1.65, 1000)
+            new Wave( 5, 1.0, 2600), // 1웨이브
+            new Wave( 8, 1.0, 2250), // 2웨이브
+            new Wave(12, 1.0, 1900), // 3웨이브
+            new Wave(20, 1.0, 1500), // 4웨이브
+            new Wave(30, 1.0, 1250), // 5웨이브
+            new Wave(42, 1.0, 1050), // 6웨이브
+            new Wave(58, 1.0,  880), // 7웨이브
+            new Wave(76, 1.0,  760), // 8웨이브
+            new Wave(95, 1.0,  680)  // 9웨이브
     );
 
     static final class Monster {
@@ -108,7 +109,8 @@ final class MonsterGame {
     int winnerId() { return winnerId; }
 
     private Wave currentWave() {
-        return WAVES.get(wave() - 1);
+        int index = Math.max(0, Math.min(WAVES.size() - 1, wave() - 1));
+        return WAVES.get(index);
     }
 
     // 상대 필드에 엘리트 소환 (체력: 일반 몹의 3배, 이동속도: 느림)
@@ -127,7 +129,7 @@ final class MonsterGame {
         return DiceGame.ActionResult.ok();
     }
 
-    // 1초마다 몬스터 이동 및 웨이브/스폰 갱신
+    // 틱마다 몬스터 이동 및 웨이브/스폰 갱신
     void tick() {
         if (finished) return;
         tick++;
@@ -215,7 +217,6 @@ final class MonsterGame {
         if (attack == null) return;
 
         Monster target = attack.target();
-        // 오라 피해로 이미 죽은 몬스터면 넘어간다 (보상 중복 지급 방지).
         if (!lane.monsters.contains(target)) return;
         target.hp -= attack.damage();
         if (target.hp <= 0) {
@@ -224,12 +225,6 @@ final class MonsterGame {
         }
     }
 
-    /**
-     * 범위 주사위(오라) 피해. 클라이언트가 "이 레벨의 범위 주사위 원 안에 있는 몬스터 id"를 알려 주면
-     * 서버가 주사위 보유 여부를 확인하고 피해량을 직접 계산해 적용한다.
-     * 주사위 1개는 같은 몬스터를 1틱(1초)에 한 번만 때린다.
-     * @return 몬스터 상태가 바뀌었으면 true
-     */
     boolean auraHit(int playerId, int level, List<Integer> monsterIds) {
         Lane lane = lane(playerId);
         if (lane == null || finished) return false;

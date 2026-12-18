@@ -122,16 +122,27 @@ public class BulletLayerPanel extends JPanel {
 		}
 	}
 
-	public boolean isPointInAura(int id, Point2D.Double point) {
-		if (point == null)
-			return false;
-		for (AuraZone zone : auraZones) {
-			if (zone.id == id && zone.center != null) {
-				return Math.hypot(point.x - zone.center.x, point.y - zone.center.y) <= zone.radius;
-			}
-		}
-		return false;
-	}
+	public void clearAuraZones() {
+        synchronized (auraZones) {
+            auraZones.clear();
+            repaint();
+        }
+    }
+
+    public boolean isPointInAura(int id, Point2D.Double point) {
+        if (point == null)
+            return false;
+        synchronized (auraZones) {
+            for (AuraZone zone : auraZones) {
+                if (zone.id == id && zone.center != null) {
+                    return Math.hypot(point.x - zone.center.x, point.y - zone.center.y) <= zone.radius;
+                }
+            }
+            return false;
+        }
+    }
+    
+    
 
 	public void addBullet(double startX, double startY, double targetX, double targetY) {
 		bullets.add(new Flight(new Bullet(startX, startY, targetX, targetY), -1, -1));
@@ -155,6 +166,10 @@ public class BulletLayerPanel extends JPanel {
 			Supplier<Point2D.Double> targetSupplier, double radius, int diceLevel, int playerId, int tick) {
 		Bullet homingAreaBullet = new Bullet(startX, startY, initialTarget.x, initialTarget.y, targetSupplier,
 				hitPoint -> {
+					// RapidDice(범위 탄)는 finishAttacks()에서 처리되지 않으므로 명중 시점에 hit.wav 재생
+					if (playerId == NetworkClient.getInstance().getMyPlayerId()) {
+						SoundManager.playHitSfx();
+					}
 					impacts.add(new Impact(hitPoint, radius, System.nanoTime() + 450_000_000L));
 					if (areaDamageListener != null) {
 						areaDamageListener.onAreaDamage(hitPoint.x, hitPoint.y, radius, diceLevel);
@@ -171,8 +186,10 @@ public class BulletLayerPanel extends JPanel {
 		repaint();
 	}
 
-	void finishAttacks(int playerId, int tick) {
+	/** @return 이번 호출로 탄이 하나라도 명중 처리(제거)되었으면 true */
+	boolean finishAttacks(int playerId, int tick) {
 		Point2D.Double impactPoint = null;
+		boolean finished = false;
 		Iterator<Flight> iterator = bullets.iterator();
 		while (iterator.hasNext()) {
 			Flight flight = iterator.next();
@@ -183,11 +200,13 @@ public class BulletLayerPanel extends JPanel {
 			if (impactPoint == null)
 				impactPoint = flight.bullet().impactPoint();
 			iterator.remove();
+			finished = true;
 		}
 		if (impactPoint != null) {
 			impacts.add(new Impact(impactPoint, 12.0, System.nanoTime() + 140_000_000L));
 		}
 		repaint();
+		return finished;
 	}
 
 	void finishMatch() {
@@ -201,6 +220,8 @@ public class BulletLayerPanel extends JPanel {
 		impacts.clear();
 		repaint();
 	}
+	
+	
 
 	@Override
 	public boolean contains(int x, int y) {
@@ -214,24 +235,27 @@ public class BulletLayerPanel extends JPanel {
 		g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 
 		// 1. SlowDice 고정 원형 범위 (계속 깜빡임)
-		double blinkWave = 0.5 + 0.5 * Math.sin(System.nanoTime() / 160_000_000.0);
-		for (AuraZone zone : auraZones) {
-			if (zone.center == null)
-				continue;
-			int r = (int) Math.round(zone.radius);
-			int cx = (int) Math.round(zone.center.x);
-			int cy = (int) Math.round(zone.center.y);
+		// 1. SlowDice 고정 원형 범위 (계속 깜빡임)
+        double blinkWave = 0.5 + 0.5 * Math.sin(System.nanoTime() / 160_000_000.0);
+        synchronized (auraZones) {
+            for (AuraZone zone : auraZones) {
+                if (zone.center == null)
+                    continue;
+                int r = (int) Math.round(zone.radius);
+                int cx = (int) Math.round(zone.center.x);
+                int cy = (int) Math.round(zone.center.y);
 
-			int fillAlpha = (int) Math.round(25 + 65 * blinkWave);
-			int borderAlpha = (int) Math.round(90 + 150 * blinkWave);
+                int fillAlpha = (int) Math.round(25 + 65 * blinkWave);
+                int borderAlpha = (int) Math.round(90 + 150 * blinkWave);
 
-			g2d.setColor(new Color(220, 65, 110, fillAlpha));
-			g2d.fillOval(cx - r, cy - r, r * 2, r * 2);
+                g2d.setColor(new Color(220, 65, 110, fillAlpha));
+                g2d.fillOval(cx - r, cy - r, r * 2, r * 2);
 
-			g2d.setColor(new Color(220, 65, 110, borderAlpha));
-			g2d.setStroke(new BasicStroke(2.5f));
-			g2d.drawOval(cx - r, cy - r, r * 2, r * 2);
-		}
+                g2d.setColor(new Color(220, 65, 110, borderAlpha));
+                g2d.setStroke(new BasicStroke(2.5f));
+                g2d.drawOval(cx - r, cy - r, r * 2, r * 2);
+            }
+        }
 
 		// 2. 날아가는 총알
 		for (Flight flight : bullets) {

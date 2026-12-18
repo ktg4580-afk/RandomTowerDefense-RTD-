@@ -165,6 +165,18 @@ public class RoomScreen extends JFrame {
         updateReadyButtonUI();
         updateActions();
     }
+    
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        SoundManager.stopBgm();
+    }
+
+    private void onRoomState(String status) {
+        if ("WAITING".equals(status)) {
+            SoundManager.stopBgm();
+        }
+    }
 
     private void updateActions() {
         readyBtn.setEnabled(!leaving);

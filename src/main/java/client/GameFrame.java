@@ -8,9 +8,12 @@ import java.awt.event.ActionListener;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.awt.event.MouseAdapter;
+import java.awt.image.BufferedImage;
 import java.io.File;
+import java.io.IOException;
 import java.net.URL;
 import java.util.List;
+import javax.imageio.ImageIO;
 
 public class GameFrame extends JFrame {
     private static final int MAX_HEARTS = 3;
@@ -20,11 +23,25 @@ public class GameFrame extends JFrame {
     private static final int STAGE_ICON_GAP = 4;
     private static final String ELITE_SUMMON_LABEL = "엘리트 소환 (40 SP)";
 
+    // 레벨 변경 배너 연출 설정
+    private static final int BANNER_WIDTH = 300;
+    private static final int BANNER_HEIGHT = 86;
+    private static final int BANNER_HOLD_MS = 1200;
+    private static final int BANNER_FADE_MS = 650;
+    private static final int BANNER_TICK_MS = 25;
+
     private DragLayerPanel dragLayer;
     private MainBackgroundPanel mainBgPanel;
     private Board topBoard;
     private Board bottomBoard;
     private BulletLayerPanel bulletLayer;
+
+    private boolean hasBasicDice;
+    private boolean hasSlowDice;
+    private boolean hasRapidDice;
+    private boolean hasNonSlowDice;
+    /** 내 레인의 직전 MONSTER_STATE tick (tick이 바뀌었는지로 피해 원인을 구분) */
+    private int lastOwnMonsterTick = -1;
 
     private final JLabel[] enemyHeartLabels = new JLabel[MAX_HEARTS];
     private final JLabel[] myHeartLabels = new JLabel[MAX_HEARTS];
@@ -36,6 +53,14 @@ public class GameFrame extends JFrame {
     private final JLabel[] stageLabels = new JLabel[STAGE_COUNT];
     private final ImageIcon[] stageIcons = new ImageIcon[STAGE_COUNT];
     private int currentStageLevel = 1;
+    private boolean stageInitialized = false;
+
+    private JLayeredPane layeredPane;
+    private BufferedImage bannerImage;
+    private LevelBannerPanel levelBannerPanel;
+    private Timer bannerAnimTimer;
+    private long bannerShownAtMs = 0L;
+    private String bannerText = "";
 
     private int myHearts = MAX_HEARTS;
     private int enemyHearts = MAX_HEARTS;
@@ -59,6 +84,11 @@ public class GameFrame extends JFrame {
     private String waitingRoomState;
 
     public GameFrame() {
+        // 효과음 Clip을 미리 열어 둔다 (첫 피격 때 로딩 지연/무음 방지)
+        Thread sfxPreload = new Thread(SoundManager::preloadSfx, "sfx-preload");
+        sfxPreload.setDaemon(true);
+        sfxPreload.start();
+
         setTitle("RandomTowerDefense");
         setSize(500, 880);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
@@ -66,13 +96,14 @@ public class GameFrame extends JFrame {
 
         loadHeartIcons();
         loadStageIcons();
+        loadBannerImage();
 
         // 서버 메시지 수신 리스너 등록
         NetworkClient.getInstance()
                 .setMessageListener(this::handleServerMessage);
 
         // 레이어드 패널 생성
-        JLayeredPane layeredPane = new JLayeredPane();
+        layeredPane = new JLayeredPane();
         layeredPane.setLayout(null);
 
         mainBgPanel = new MainBackgroundPanel();
@@ -164,13 +195,21 @@ public class GameFrame extends JFrame {
         waveProgressLabel.setBackground(new Color(245, 250, 255));
         waveProgressLabel.setVisible(false);
         layeredPane.add(waveProgressLabel, JLayeredPane.MODAL_LAYER);
+
+        // 레벨 변경 시 화면 가운데 살짝 위에 잠깐 뜨는 배너
+        levelBannerPanel = new LevelBannerPanel();
+        levelBannerPanel.setVisible(false);
+        layeredPane.add(levelBannerPanel, JLayeredPane.POPUP_LAYER);
+
         setStageLevel(1);
         layoutStageBar(layeredPane);
+        layoutBannerOverlay(layeredPane, 0);
 
         layeredPane.addComponentListener(new ComponentAdapter() {
             @Override
             public void componentResized(ComponentEvent e) {
                 layoutStageBar(layeredPane);
+                layoutBannerOverlay(layeredPane, 0);
             }
         });
 
@@ -209,6 +248,120 @@ public class GameFrame extends JFrame {
         setVisible(true);
     }
 
+    private void loadBannerImage() {
+        String path = "images/banner_hanging.png";
+        try {
+            URL resourceUrl = GameFrame.class.getResource("/" + path);
+            if (resourceUrl != null) {
+                bannerImage = ImageIO.read(resourceUrl);
+                return;
+            }
+            File file = new File(path);
+            if (file.isFile()) {
+                bannerImage = ImageIO.read(file);
+                return;
+            }
+        } catch (IOException e) {
+            System.out.println("[GameFrame] 배너 이미지 로딩 오류: " + e.getMessage());
+        }
+        bannerImage = null;
+    }
+
+    private void layoutBannerOverlay(JLayeredPane pane, int yOffset) {
+        if (pane == null || levelBannerPanel == null) return;
+        int w = pane.getWidth() > 0 ? pane.getWidth() : getWidth();
+        int h = pane.getHeight() > 0 ? pane.getHeight() : getHeight();
+        int x = Math.max(0, (w - BANNER_WIDTH) / 2);
+        int y = Math.max(56, (int) Math.round(h * 0.36) - BANNER_HEIGHT / 2 + yOffset);
+        levelBannerPanel.setBounds(x, y, BANNER_WIDTH, BANNER_HEIGHT);
+    }
+
+    private void triggerLevelBanner(int stageLevel) {
+        bannerText = "Level " + stageLevel;
+        bannerShownAtMs = System.currentTimeMillis();
+        levelBannerPanel.setAlpha(1.0f);
+        layoutBannerOverlay(layeredPane, 0);
+        levelBannerPanel.setVisible(true);
+        levelBannerPanel.repaint();
+
+        if (bannerAnimTimer == null) {
+            bannerAnimTimer = new Timer(BANNER_TICK_MS, e -> {
+                if (matchEnded) {
+                    bannerAnimTimer.stop();
+                    levelBannerPanel.setVisible(false);
+                    return;
+                }
+                long elapsed = System.currentTimeMillis() - bannerShownAtMs;
+                if (elapsed < BANNER_HOLD_MS) {
+                    levelBannerPanel.setAlpha(1.0f);
+                    layoutBannerOverlay(layeredPane, 0);
+                } else {
+                    long fadeElapsed = elapsed - BANNER_HOLD_MS;
+                    if (fadeElapsed >= BANNER_FADE_MS) {
+                        bannerAnimTimer.stop();
+                        levelBannerPanel.setVisible(false);
+                        return;
+                    }
+                    float progress = fadeElapsed / (float) BANNER_FADE_MS;
+                    levelBannerPanel.setAlpha(Math.max(0f, 1.0f - progress));
+                    layoutBannerOverlay(layeredPane, -Math.round(progress * 14f));
+                }
+                levelBannerPanel.repaint();
+            });
+        }
+        bannerAnimTimer.restart();
+    }
+
+    private final class LevelBannerPanel extends JPanel {
+        private float alpha = 1.0f;
+
+        LevelBannerPanel() {
+            setOpaque(false);
+        }
+
+        void setAlpha(float alpha) {
+            this.alpha = Math.max(0f, Math.min(1f, alpha));
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            if (alpha <= 0.01f) return;
+
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, alpha));
+
+            int w = getWidth();
+            int h = getHeight();
+
+            if (bannerImage != null) {
+                g2.drawImage(bannerImage, 0, 0, w, h, null);
+            } else {
+                g2.setColor(new Color(214, 96, 82));
+                g2.fillRoundRect(6, 6, w - 12, h - 12, 18, 18);
+                g2.setColor(new Color(252, 238, 206));
+                g2.setStroke(new BasicStroke(3f));
+                g2.drawRoundRect(12, 12, w - 24, h - 24, 14, 14);
+            }
+
+            Font font = new Font("SansSerif", Font.BOLD, 28);
+            g2.setFont(font);
+            FontMetrics fm = g2.getFontMetrics();
+            int textX = (w - fm.stringWidth(bannerText)) / 2;
+            int textY = (h - fm.getHeight()) / 2 + fm.getAscent() + 2;
+
+            g2.setColor(new Color(65, 18, 14, 210));
+            g2.drawString(bannerText, textX + 2, textY + 3);
+
+            g2.setColor(new Color(255, 249, 232));
+            g2.drawString(bannerText, textX, textY);
+
+            g2.dispose();
+        }
+    }
+
     private JPanel createResultOverlay() {
         JPanel overlay = new JPanel(new GridBagLayout()) {
             @Override
@@ -219,7 +372,6 @@ public class GameFrame extends JFrame {
             }
         };
         overlay.setOpaque(false);
-        // 팝업 바깥으로 클릭이 전달되지 않도록 한다.
         overlay.addMouseListener(new MouseAdapter() {});
 
         JPanel popup = new JPanel(new BorderLayout(0, 20));
@@ -293,7 +445,9 @@ public class GameFrame extends JFrame {
 
     public void setStageLevel(int stageLevel) {
         int clamped = Math.max(1, Math.min(STAGE_COUNT, stageLevel));
+        boolean changed = !stageInitialized || clamped != currentStageLevel;
         currentStageLevel = clamped;
+        stageInitialized = true;
         SwingUtilities.invokeLater(() -> {
             for (int i = 0; i < STAGE_COUNT; i++) {
                 boolean active = (i + 1) == clamped;
@@ -303,6 +457,9 @@ public class GameFrame extends JFrame {
             if (stageBarPanel != null) {
                 stageBarPanel.revalidate();
                 stageBarPanel.repaint();
+            }
+            if (changed && !matchEnded) {
+                triggerLevelBanner(clamped);
             }
         });
     }
@@ -351,7 +508,6 @@ public class GameFrame extends JFrame {
         }
         JLabel[] labels = isMine ? myHeartLabels : enemyHeartLabels;
         SwingUtilities.invokeLater(() -> {
-            // 왼쪽부터 clamped 개수만큼 빨간 하트, 오른쪽부터 순서대로 빈 하트(hud_heart_empty.png)로 표시
             for (int i = 0; i < MAX_HEARTS; i++) {
                 labels[i].setIcon(i < clamped ? heartFullIcon : heartEmptyIcon);
             }
@@ -362,14 +518,8 @@ public class GameFrame extends JFrame {
         });
     }
 
-    /**
-     * SlowDice가 주기적으로 호출한다. 주사위의 현재 칸 중심(cx, cy)과 반지름으로
-     * 원 안에 있는 내 길의 몬스터를 찾아 서버에 보고한다. 피해량 계산과 적용은 서버가 한다.
-     * 주사위를 다른 칸으로 옮기면 중심이 바뀌므로 맞는 몬스터도 달라진다.
-     */
     private void reportAuraHit(int diceId, double cx, double cy, double radius, int diceLevel) {
         if (matchEnded) return;
-        // 위쪽(상대) 보드의 주사위는 상대 클라이언트가 보고한다.
         if (cy < bulletLayer.getHeight() / 2.0) return;
         List<Integer> ids = mainBgPanel.monstersInCircle(true, cx, cy, radius);
         if (ids.isEmpty()) return;
@@ -388,6 +538,25 @@ public class GameFrame extends JFrame {
         spLabel.setText("SP: " + mySp);
         summonBtn.setText("소환 (" + mySummonCost + " SP)");
         summonBtn.setEnabled(true);
+    }
+
+    private void updateMyDiceFlags(String[] cellData) {
+        boolean basic = false;
+        boolean slow = false;
+        boolean rapid = false;
+        boolean nonSlow = false;
+        for (String cell : cellData) {
+            if (cell == null || "-".equals(cell)) continue;
+            String type = cell.split(":")[0].trim().toUpperCase();
+            if (!"SLOW".equals(type)) nonSlow = true;
+            if ("BASIC".equals(type)) basic = true;
+            else if ("SLOW".equals(type)) slow = true;
+            else if ("RAPID".equals(type)) rapid = true;
+        }
+        hasBasicDice = basic;
+        hasSlowDice = slow;
+        hasRapidDice = rapid;
+        hasNonSlowDice = nonSlow;
     }
 
     // 서버 메시지 수신 및 보드 동기화
@@ -435,9 +604,23 @@ public class GameFrame extends JFrame {
                 int eliteCooldown = Integer.parseInt(fields[5]);
                 int myId = NetworkClient.getInstance().getMyPlayerId();
 
-                bulletLayer.finishAttacks(lanePlayerId, tick);
-                mainBgPanel.applyMonsterState(line, myId);
+                boolean bulletsLanded = bulletLayer.finishAttacks(lanePlayerId, tick);
+                boolean damaged = mainBgPanel.applyMonsterState(line, myId);
                 boolean isMine = lanePlayerId == myId;
+                // BASIC/RAPID: 탄이 명중 처리되는 순간 hit.wav
+                //   (몬스터가 오라에 먼저 죽어 피해가 0이어도 탄은 도착하므로 소리를 낸다)
+                // SLOW: 오라 피해는 tick 사이(tick 값 불변)에 들어오므로 그때 slowdice_hit.wav
+                boolean tickAdvanced = isMine && tick != lastOwnMonsterTick;
+                if (isMine) lastOwnMonsterTick = tick;
+                final boolean playHit = isMine && bulletsLanded;
+                final boolean playSlow = isMine && damaged && !tickAdvanced;
+                if (playHit || playSlow) {
+                    SwingUtilities.invokeLater(() -> {
+                        System.out.println("[SOUND] hit=" + playHit + " slow=" + playSlow);
+                        if (playHit) SoundManager.playHitSfx();          // BasicDice / RapidDice
+                        if (playSlow) SoundManager.playSlowHitSfx();     // SlowDice
+                    });
+                }
                 setHearts(isMine, laneHp);
                 if (isMine) updateEliteCooldown(eliteCooldown);
                 setStageLevel(wave);
@@ -530,6 +713,8 @@ public class GameFrame extends JFrame {
     private void finishMatch(String result) {
         matchEnded = true;
         gameTimer.stop();
+        if (bannerAnimTimer != null) bannerAnimTimer.stop();
+        if (levelBannerPanel != null) levelBannerPanel.setVisible(false);
         summonBtn.setEnabled(false);
         eliteSummonBtn.setEnabled(false);
         topBoard.finishMatch();
@@ -567,8 +752,8 @@ public class GameFrame extends JFrame {
             if (playerId == myId) {
                 mySp = sp;
                 mySummonCost = summonCost;
+                updateMyDiceFlags(cellData);
 
-                // 실제로 소환 가능한 SP가 충전되면 안내 플래그 해제
                 if (mySp >= mySummonCost) {
                     spShortShown = false;
                 }

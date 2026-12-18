@@ -21,6 +21,28 @@ public class Board extends JPanel {
     private MainBackgroundPanel backgroundPanel;
     private boolean ownLane = true;
 
+    /**
+     * true면 상대(위쪽) 보드를 180도 회전해서 표시한다.
+     * 마주 보고 대전하는 구도이므로, 상대의 0번 칸이 내 화면에서는 오른쪽 아래에 보인다.
+     * 반대로 보이면 false로 바꾸면 된다.
+     */
+    private static final boolean ROTATE_OPPONENT_BOARD = true;
+
+    private boolean isRotated() {
+        return !ownLane && ROTATE_OPPONENT_BOARD;
+    }
+
+    /** 서버 칸 번호(0~14)에 해당하는 타일. 상대 보드는 회전을 반영한다. */
+    private BoardTile tileForCell(int cell) {
+        int r = cell / COLS;
+        int c = cell % COLS;
+        if (isRotated()) {
+            r = ROWS - 1 - r;
+            c = COLS - 1 - c;
+        }
+        return tiles[r][c];
+    }
+
     public void setBulletLayer(BulletLayerPanel bulletLayer) {
         this.bulletLayer = bulletLayer;
     }
@@ -35,11 +57,11 @@ public class Board extends JPanel {
     }
 
     public Board(boolean allowMerge) {
-        setBackground(Color.WHITE);
+        setOpaque(false);
         setLayout(new FlowLayout(FlowLayout.CENTER, 5, 12));
 
         JPanel gridPanel = new JPanel(new GridLayout(ROWS, COLS, 5, 5));
-        gridPanel.setBackground(Color.WHITE);
+        gridPanel.setOpaque(false);
 
         tiles = new BoardTile[ROWS][COLS];
 
@@ -61,7 +83,7 @@ public class Board extends JPanel {
 
         for (int cell = 0; cell < ROWS * COLS; cell++) {
             if ((diceMask & (1 << cell)) == 0) continue;
-            BoardTile tile = tiles[cell / COLS][cell % COLS];
+            BoardTile tile = tileForCell(cell);
 
             // SlowDice는 총알을 발사하지 않음
             if (tile.getCurrentSlowDice() != null) continue;
@@ -118,50 +140,50 @@ public class Board extends JPanel {
                 tile.stopDiceAttacks();
             }
         }
+        if (bulletLayer != null) {
+            bulletLayer.clearAuraZones();
+        }
     }
 
     public void updateBoardState(int sp, int summonCost, String[] cellData) {
-        int index = 0;
-        for (int r = 0; r < ROWS; r++) {
-            for (int c = 0; c < COLS; c++) {
-                if (index >= cellData.length) break;
-                String cell = cellData[index++];
-                BoardTile tile = tiles[r][c];
+        for (int index = 0; index < ROWS * COLS; index++) {
+            if (index >= cellData.length) break;
+            String cell = cellData[index];
+            BoardTile tile = tileForCell(index);
 
-                if ("-".equals(cell)) {
-                    if (tile.hasDice()) {
-                        tile.clearDice();
+            if ("-".equals(cell)) {
+                if (tile.hasDice()) {
+                    tile.clearDice();
+                }
+            } else {
+                String[] parts = cell.split(":");
+                String type = parts[0];
+                int level = 1;
+                if (parts.length > 1) {
+                    try {
+                        level = Integer.parseInt(parts[1]);
+                    } catch (NumberFormatException ignored) {
+                        level = 1;
                     }
+                }
+
+                if (tile.matchesDice(type, level)) {
+                    continue;
+                }
+
+                tile.stopDiceAttacks();
+
+                if ("BASIC".equals(type)) {
+                    BasicDice dice = new BasicDice(this.bulletLayer, this.backgroundPanel, tile, level);
+                    tile.setBasicDice(dice);
+                } else if ("RAPID".equals(type)) {
+                    RapidDice dice = new RapidDice(this.bulletLayer, this.backgroundPanel, tile, level);
+                    tile.setRapidDice(dice);
+                } else if ("SLOW".equals(type)) {
+                    SlowDice dice = new SlowDice(this.bulletLayer, this.backgroundPanel, tile, level);
+                    tile.setSlowDice(dice);
                 } else {
-                    String[] parts = cell.split(":");
-                    String type = parts[0];
-                    int level = 1;
-                    if (parts.length > 1) {
-                        try {
-                            level = Integer.parseInt(parts[1]);
-                        } catch (NumberFormatException ignored) {
-                            level = 1;
-                        }
-                    }
-
-                    if (tile.matchesDice(type, level)) {
-                        continue;
-                    }
-
-                    tile.stopDiceAttacks();
-
-                    if ("BASIC".equals(type)) {
-                        BasicDice dice = new BasicDice(this.bulletLayer, this.backgroundPanel, tile, level);
-                        tile.setBasicDice(dice);
-                    } else if ("RAPID".equals(type)) {
-                        RapidDice dice = new RapidDice(this.bulletLayer, this.backgroundPanel, tile, level);
-                        tile.setRapidDice(dice);
-                    } else if ("SLOW".equals(type)) {
-                        SlowDice dice = new SlowDice(this.bulletLayer, this.backgroundPanel, tile, level);
-                        tile.setSlowDice(dice);
-                    } else {
-                        tile.removeDiceForMove();
-                    }
+                    tile.removeDiceForMove();
                 }
             }
         }
@@ -245,10 +267,11 @@ public class Board extends JPanel {
         SlowDice movingDice = source.getCurrentSlowDice();
         if (movingDice == null) return;
 
-        // 1. 클라이언트 화면에서 즉시 칸 이동 및 원형 범위 중심 갱신
+        // 1. 이전 위치의 원형 범위 제거 후 즉시 칸 이동 및 새 위치 기준 재동기화
+        movingDice.removeAura();
         source.removeDiceForMove();
-        movingDice.setHostTile(target);
         target.setSlowDice(movingDice);
+        movingDice.setHostTile(target);
         repaint();
 
         // 2. 서버가 보드 배열을 관리하므로 서버에도 이동 동기화 전송
@@ -264,11 +287,12 @@ public class Board extends JPanel {
         private boolean dragging;
 
         public BoardTile() {
-            setBackground(new Color(245, 245, 245));
+            setOpaque(false);
             setBorder(new LineBorder(new Color(200, 200, 200), 2));
             setLayout(new BorderLayout());
 
             imageLabel = new JLabel();
+            imageLabel.setOpaque(false);
             imageLabel.setHorizontalAlignment(JLabel.CENTER);
             add(imageLabel, BorderLayout.CENTER);
         }
