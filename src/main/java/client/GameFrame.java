@@ -80,7 +80,9 @@ public class GameFrame extends JFrame {
     private final JButton summonBtn = new JButton("소환");
     private final JButton eliteSummonBtn = new JButton(ELITE_SUMMON_LABEL);
     private final JButton returnButton = new JButton("대기실로 돌아가기");
+    private final PixelNoticeOverlay noticeOverlay = new PixelNoticeOverlay();
     private boolean matchEnded;
+    private boolean returningToRoom;
     private String waitingRoomState;
 
     public GameFrame() {
@@ -201,6 +203,10 @@ public class GameFrame extends JFrame {
         levelBannerPanel.setVisible(false);
         layeredPane.add(levelBannerPanel, JLayeredPane.POPUP_LAYER);
 
+        // 게임 스타일 토스트/경고 팝업 오버레이
+        noticeOverlay.setBounds(0, 0, 500, 880);
+        layeredPane.add(noticeOverlay, Integer.valueOf(JLayeredPane.POPUP_LAYER + 1));
+
         setStageLevel(1);
         layoutStageBar(layeredPane);
         layoutBannerOverlay(layeredPane, 0);
@@ -208,6 +214,9 @@ public class GameFrame extends JFrame {
         layeredPane.addComponentListener(new ComponentAdapter() {
             @Override
             public void componentResized(ComponentEvent e) {
+                int w = layeredPane.getWidth();
+                int h = layeredPane.getHeight();
+                noticeOverlay.setBounds(0, 0, w, h);
                 layoutStageBar(layeredPane);
                 layoutBannerOverlay(layeredPane, 0);
             }
@@ -394,10 +403,7 @@ public class GameFrame extends JFrame {
         returnButton.setFont(new Font("SansSerif", Font.BOLD, 15));
         returnButton.setPreferredSize(new Dimension(210, 42));
         returnButton.setEnabled(false);
-        returnButton.addActionListener(e -> {
-            new RoomScreen(waitingRoomState);
-            dispose();
-        });
+        returnButton.addActionListener(e -> returnToWaitingRoom());
         JPanel buttonRow = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 0));
         buttonRow.setOpaque(false);
         buttonRow.add(returnButton);
@@ -405,6 +411,14 @@ public class GameFrame extends JFrame {
 
         overlay.add(popup);
         return overlay;
+    }
+
+    private void returnToWaitingRoom() {
+        if (returningToRoom) return;
+        returningToRoom = true;
+        SoundManager.stopBgm();
+        new RoomScreen(waitingRoomState);
+        dispose();
     }
 
     private void loadStageIcons() {
@@ -608,7 +622,6 @@ public class GameFrame extends JFrame {
                 boolean damaged = mainBgPanel.applyMonsterState(line, myId);
                 boolean isMine = lanePlayerId == myId;
                 // BASIC/RAPID: 탄이 명중 처리되는 순간 hit.wav
-                //   (몬스터가 오라에 먼저 죽어 피해가 0이어도 탄은 도착하므로 소리를 낸다)
                 // SLOW: 오라 피해는 tick 사이(tick 값 불변)에 들어오므로 그때 slowdice_hit.wav
                 boolean tickAdvanced = isMine && tick != lastOwnMonsterTick;
                 if (isMine) lastOwnMonsterTick = tick;
@@ -617,8 +630,8 @@ public class GameFrame extends JFrame {
                 if (playHit || playSlow) {
                     SwingUtilities.invokeLater(() -> {
                         System.out.println("[SOUND] hit=" + playHit + " slow=" + playSlow);
-                        if (playHit) SoundManager.playHitSfx();          // BasicDice / RapidDice
-                        if (playSlow) SoundManager.playSlowHitSfx();     // SlowDice
+                        if (playHit) SoundManager.playHitSfx();
+                        if (playSlow) SoundManager.playSlowHitSfx();
                     });
                 }
                 setHearts(isMine, laneHp);
@@ -657,7 +670,14 @@ public class GameFrame extends JFrame {
             ).strip();
 
             if ("GAME_INTERRUPTED".equals(errMsg)) {
-                finishMatch("상대방 퇴장");
+                finishMatch("상대방 퇴장", false);
+                SwingUtilities.invokeLater(() -> noticeOverlay.showModal(
+                        PixelNoticeOverlay.Tone.DANGER,
+                        "연결 종료",
+                        "상대방이 게임을 떠났습니다.",
+                        "대기실로",
+                        this::returnToWaitingRoom
+                ));
                 return;
             }
 
@@ -667,50 +687,50 @@ public class GameFrame extends JFrame {
             }
 
             if ("ELITE_COOLDOWN".equals(errMsg)) {
-                SwingUtilities.invokeLater(() ->
-                        JOptionPane.showMessageDialog(
-                                this,
-                                "엘리트 소환 쿨타임 중입니다."
-                        )
-                );
+                SwingUtilities.invokeLater(() -> noticeOverlay.showToast(
+                        PixelNoticeOverlay.Tone.WARNING,
+                        "쿨타임",
+                        "엘리트 소환 대기 중입니다."
+                ));
                 return;
             }
 
             if ("NOT_ENOUGH_SP".equals(errMsg)) {
                 if (!spShortShown) {
                     spShortShown = true;
-
-                    SwingUtilities.invokeLater(() ->
-                            JOptionPane.showMessageDialog(
-                                    this,
-                                    "SP가 부족합니다.\n"
-                                            + "SP가 충전되면 다시 소환할 수 있습니다."
-                            )
-                    );
+                    SwingUtilities.invokeLater(() -> noticeOverlay.showToast(
+                            PixelNoticeOverlay.Tone.WARNING,
+                            "SP 부족",
+                            "SP가 충전되면 다시 소환하세요."
+                    ));
                 }
                 return;
             }
 
             if ("FIELD_FULL".equals(errMsg)) {
-                SwingUtilities.invokeLater(() ->
-                        JOptionPane.showMessageDialog(
-                                this,
-                                "보드가 가득 찼습니다. 합성으로 칸을 비워주세요."
-                        )
-                );
+                SwingUtilities.invokeLater(() -> noticeOverlay.showToast(
+                        PixelNoticeOverlay.Tone.WARNING,
+                        "보드 가득 참",
+                        "합성으로 칸을 비워주세요."
+                ));
                 return;
             }
 
-            SwingUtilities.invokeLater(() ->
-                    JOptionPane.showMessageDialog(
-                            this,
-                            "게임 에러: " + errMsg
-                    )
-            );
+            SwingUtilities.invokeLater(() -> noticeOverlay.showModal(
+                    PixelNoticeOverlay.Tone.WARNING,
+                    "알림",
+                    "게임 에러: " + errMsg,
+                    "확인",
+                    null
+            ));
         }
     }
 
     private void finishMatch(String result) {
+        finishMatch(result, true);
+    }
+
+    private void finishMatch(String result, boolean showResultOverlay) {
         matchEnded = true;
         gameTimer.stop();
         if (bannerAnimTimer != null) bannerAnimTimer.stop();
@@ -722,8 +742,10 @@ public class GameFrame extends JFrame {
         bulletLayer.finishMatch();
         mainBgPanel.finishMatch();
         matchResult.setText(result);
-        resultOverlay.setVisible(true);
-        getRootPane().setDefaultButton(returnButton);
+        resultOverlay.setVisible(showResultOverlay);
+        if (showResultOverlay) {
+            getRootPane().setDefaultButton(returnButton);
+        }
     }
 
     private void parseAndApplyDiceState(String data) {
