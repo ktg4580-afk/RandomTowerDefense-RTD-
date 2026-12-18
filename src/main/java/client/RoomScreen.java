@@ -7,6 +7,9 @@ import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 
 public class RoomScreen extends JFrame {
+    private static final String LOBBY_BGM_FILE = "insect_factory.wav";
+    private static final float LOBBY_BGM_GAIN_DB = -20.0f;
+
     private JLabel statusLabel;
     private JButton readyBtn;
     private JButton startBtn;
@@ -15,6 +18,12 @@ public class RoomScreen extends JFrame {
     private boolean canStart;
     private boolean isReady = false;
     private volatile boolean isTransitioning = false;
+
+    private void ensureLobbyBgm() {
+        if (!isTransitioning && !leaving) {
+            SoundManager.playBgmLoop(LOBBY_BGM_FILE, LOBBY_BGM_GAIN_DB);
+        }
+    }
 
     public RoomScreen() {
         this(null);
@@ -90,6 +99,7 @@ public class RoomScreen extends JFrame {
         NetworkClient.getInstance().setMessageListener(this::handleServerMessage);
         if (roomState != null) parseAndDisplayRoomState(roomState);
         setVisible(true);
+        SwingUtilities.invokeLater(this::ensureLobbyBgm);
     }
 
     private void toggleReadyState() {
@@ -104,11 +114,13 @@ public class RoomScreen extends JFrame {
             parseAndDisplayRoomState(line.substring(Protocol.ROOM_STATE.length() + 1).strip());
         } else if (line.startsWith(Protocol.ROOM_LEFT + " ")) {
             isTransitioning = true;
+            SoundManager.stopBgm();
             StartScreen.returnToLobby();
             dispose();
         } else if (line.startsWith(Protocol.START + " ")) {
             if (leaving) return;
             isTransitioning = true;
+            SoundManager.stopBgm();
             new GameFrame();
             dispose();
         } else if (line.startsWith(Protocol.ERROR + " ")) {
@@ -159,11 +171,25 @@ public class RoomScreen extends JFrame {
         sb.append("</div></html>");
 
         statusLabel.setText(sb.toString());
-        canStart = amHost && guestCount == 1 && guestReady && "WAITING".equals(tokens[2]);
+        boolean isWaiting = "WAITING".equals(tokens[2]);
+        canStart = amHost && guestCount == 1 && guestReady && isWaiting;
         readyBtn.setVisible(!amHost);
         startBtn.setVisible(amHost);
         updateReadyButtonUI();
         updateActions();
+        onRoomState(tokens[2]);
+    }
+
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        SwingUtilities.invokeLater(this::ensureLobbyBgm);
+    }
+
+    private void onRoomState(String status) {
+        if ("WAITING".equals(status)) {
+            ensureLobbyBgm();
+        }
     }
 
     private void updateActions() {

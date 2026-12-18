@@ -58,8 +58,13 @@ public class SlowDice extends Dice {
         if (center == null) return;
 
         bulletLayer.upsertAuraZone(auraId, center, getAuraRadius(), this.level);
-        // 타이머가 400ms보다 조금 일찍 울려도 한 번을 건너뛰지 않도록 최소 간격은 절반으로 둔다.
         bulletLayer.triggerAuraDamage(auraId, PULSE_INTERVAL_MS * 500_000L);
+    }
+
+    public void removeAura() {
+        if (bulletLayer != null) {
+            bulletLayer.removeAuraZone(auraId);
+        }
     }
 
     @Override
@@ -78,8 +83,9 @@ public class SlowDice extends Dice {
 
     @Override
     public void setHostTile(Board.BoardTile newTile) {
+        removeAura();
         super.setHostTile(newTile);
-        syncAuraAndPulse();
+        SwingUtilities.invokeLater(this::syncAuraAndPulse);
     }
 
     @Override
@@ -88,9 +94,7 @@ public class SlowDice extends Dice {
         if (auraTimer != null) {
             auraTimer.stop();
         }
-        if (bulletLayer != null) {
-            bulletLayer.removeAuraZone(auraId);
-        }
+        removeAura();
     }
 
     @Override

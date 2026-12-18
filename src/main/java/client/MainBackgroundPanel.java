@@ -15,54 +15,82 @@ import java.util.List;
 import java.util.Set;
 
 public class MainBackgroundPanel extends JPanel {
-    private static final int PATH_WIDTH = 55;
+    private static final int PATH_WIDTH = 72;
+    /** 아래 레인 스폰/깃발이 화면 하단 끝에서 떨어지는 거리(px). */
+    private static final int LANE_END_MARGIN_Y = 12;
+    /** 위쪽 깃발이 상단 밖으로 잘리지 않도록 확보하는 Y 기준값(px). */
+    private static final int OPP_LANE_END_MARGIN_Y = 48;
+    /** 몬스터 생성 지점 타일 이미지 크기(px). */
+    private static final int SPAWN_GATE_SIZE = 44;
+    private static final String SPAWN_GATE_TILE_FILE = "tile_0094.png";
+    /** 가운데 가로 길의 Y 오프셋(px). 타일 길 위치는 이 값으로 유지한다. */
+    private static final int BRIDGE_OFFSET_Y = 14;
+    /** 가로 길 중심선 기준 아래 레인 꺾임 간격(px). */
+    private static final int BRIDGE_SPLIT_GAP_Y = 14;
+    /** 아래 레인이 오른쪽으로 꺾이는 추가 높이 보정(px). 음수면 더 위로 올라간 뒤 꺾인다. */
+    private static final int OWN_TURN_OFFSET_Y = -28;
+    /** 위쪽 레인이 오른쪽으로 꺾이는 추가 높이 보정(px). 더 작은 음수일수록 덜 내려가고 위에서 꺾인다. */
+    private static final int OPP_TURN_OFFSET_Y = -44;
     private static final long MOVEMENT_NANOS = Protocol.GAME_TICK_MS * 1_000_000L;
-
+    /** 스폰 게이트(tile_0094.png) 위치는 유지하고, 몬스터 출발 위치만 끝쪽으로 당긴다. */
+    private static final int OWN_SPAWN_GATE_OFFSET_Y = -28;
+    private static final int OWN_MONSTER_START_OFFSET_Y = 24;
+    private static final int OPP_MONSTER_START_OFFSET_Y = -36;
     /** 몬스터 이미지 높이(px). 길 폭(PATH_WIDTH)보다 작게 둔다. */
     private static final int MONSTER_SIZE = 36;
     private static final double ELITE_SIZE_SCALE = 1.5;
-    /** 맞았을 때 피격 그림(frog_rest.png / character_yellow_hit.png)으로 보이는 시간(ms). 0이면 피격 연출을 쓰지 않는다. */
+    /** 맞았을 때 피격 그림으로 보이는 시간(ms). 0이면 피격 연출을 쓰지 않는다. */
     private static final long HIT_POSE_NANOS = 250 * 1_000_000L;
 
-    // ===== 배경 / 깃발 설정 (원하는 대로 바꿔도 되는 값) =====
-    /** 이미지 폴더. MonsterSprites와 같은 폴더를 쓴다 (클래스패스 /images/ 우선, 없으면 실행 폴더 images/). */
+    // ===== 배경 / 깃발 설정 =====
     private static final String IMAGE_DIR = "images/";
-    /** 풍경 테마: "hills", "trees", "mushrooms", "desert" 중 하나. */
     private static final String THEME = "hills";
-    /** 풍경 그림 종류: "color"(선명한 그림 + 땅) 또는 "fade"(하늘색으로 흐린 그림, 땅 없음). */
     private static final String STYLE = "color";
-    /** 구름 띠와 풍경 띠 각각의 높이 = 화면 높이 x 이 비율. */
     private static final double BAND_RATIO = 0.40;
-    /** 구름이 옆으로 흐르는 속도(px/초). 0이면 멈춘다. */
     private static final double CLOUD_SPEED = 12.0;
-    /** 깃발 크기(px)와 프레임(a/b) 한 장이 보이는 시간(ms). */
     private static final int FLAG_SIZE = 44;
     private static final int FLAG_FRAME_MS = 250;
-    /** 길 끝 깃발 색: "green" 또는 "red". 내 길 / 상대 길. */
     private static final String OWN_FLAG_COLOR = "green";
     private static final String OPPONENT_FLAG_COLOR = "red";
-    /** true면 깃발을 좌우 반전(천이 왼쪽으로 펄럭임). 길 끝이 화면 오른쪽 가장자리라 반전해야 잘리지 않는다. */
     private static final boolean FLAG_FLIP = true;
-    /** 깃발 그림에서 깃대 중심의 가로 위치(그림 폭 대비 비율). */
     private static final double FLAG_POLE_RATIO = 0.156;
 
-    // solid_* 이미지는 단색이라 파일을 읽지 않고 같은 색 값을 쓴다.
-    private static final Color SKY_COLOR = new Color(195, 227, 255);   // background_solid_sky
-    private static final Color GRASS_COLOR = new Color(46, 204, 113);  // background_solid_grass
-    private static final Color SAND_COLOR = new Color(243, 199, 165);  // background_solid_sand
-    private static final Color DIRT_COLOR = new Color(222, 126, 79);   // background_solid_dirt
+    private static final Color SKY_COLOR = new Color(195, 227, 255);
+    private static final Color GRASS_COLOR = new Color(46, 204, 113);
+    private static final Color SAND_COLOR = new Color(243, 199, 165);
+    private static final Color DIRT_COLOR = new Color(222, 126, 79);
     // =========================================================
 
-    private BufferedImage backdrop;      // 하늘 + 풍경 + 땅 (크기가 바뀔 때만 다시 그림)
-    private BufferedImage cloudTile;     // 화면 크기에 맞춰 줄인 구름 한 장
+    private BufferedImage backdrop;
+    private BufferedImage cloudTile;
+    private BufferedImage spawnGateTile;
     private BufferedImage[] ownFlag;
     private BufferedImage[] opponentFlag;
     private boolean imagesLoaded;
     private BufferedImage sceneryImage;
     private BufferedImage cloudsImage;
 
-    private record Monster(int id, String type, int hp, int maxHp, double position,
-                           double previousPosition, double targetPosition, long movementStarted, long hitAt) {
+    // 타일 기반 H길 세트
+    private BufferedImage grassDirtTL, grassDirtT, grassDirtTR;
+    private BufferedImage grassDirtL, dirtCenter, grassDirtR;
+    private BufferedImage grassDirtBL, grassDirtB, grassDirtBR;
+
+    private static final String BGM_FILE = "bgm.wav";
+    private static final float BGM_GAIN_DB = -25.0f;
+
+    private record Monster(
+            int id,
+            String type,
+            int spawnWave,
+            int hp,
+            int maxHp,
+            double position,
+            double previousPosition,
+            double targetPosition,
+            long movementStarted,
+            long hitAt,
+            int tick
+    ) {
         boolean isElite() {
             return "ELITE".equals(type);
         }
@@ -78,7 +106,6 @@ public class MainBackgroundPanel extends JPanel {
             return start + (end - start) * progress;
         }
 
-        /** 지금 보여줄 그림 상태: 맞은 직후엔 HIT, 경로 끝 도달 전이면 MOVE. */
         MonsterSprites.State spriteState(long now) {
             if (now - hitAt < HIT_POSE_NANOS) return MonsterSprites.State.HIT;
             return displayedPosition(now) < Protocol.MONSTER_PATH_LENGTH ? MonsterSprites.State.MOVE : MonsterSprites.State.IDLE;
@@ -113,58 +140,76 @@ public class MainBackgroundPanel extends JPanel {
     public void addNotify() {
         super.addNotify();
         movementTimer.start();
+        SoundManager.playBgmLoop(BGM_FILE, BGM_GAIN_DB);
     }
 
     @Override
     public void removeNotify() {
         movementTimer.stop();
+        SoundManager.stopBgm();
         super.removeNotify();
     }
 
     void finishMatch() {
         movementTimer.stop();
+        SoundManager.stopBgm();
     }
 
-    void applyMonsterState(String line, int myPlayerId) {
+    boolean applyMonsterState(String line, int myPlayerId) {
         String[] fields = line.split("\\s+");
-        if (fields.length < 7) return;
+        if (fields.length < 7) return false;
         try {
             int playerId = Integer.parseInt(fields[1]);
+            int wave = Math.max(1, Integer.parseInt(fields[3]));
+            int tick = Integer.parseInt(fields[4]);
             int count = Integer.parseInt(fields[6]);
-            if (count != fields.length - 7) return;
+            if (count != fields.length - 7) return false;
 
             boolean ownLane = playerId == myPlayerId;
+            boolean anyOwnDamaged = false;
             long now = System.nanoTime();
             List<Monster> monsters = new ArrayList<>(count);
             Set<Integer> aliveIds = new HashSet<>(count);
             for (int i = 7; i < fields.length; i++) {
                 String[] monster = fields[i].split(":");
-                if (monster.length != 5) return;
+                if (monster.length != 5) return false;
                 int id = Integer.parseInt(monster[0]);
                 String type = monster[1];
                 int hp = Integer.parseInt(monster[2]);
                 int maxHp = Integer.parseInt(monster[3]);
                 double position = Double.parseDouble(monster[4]);
-                if (hp <= 0 || hp > maxHp || position < 0 || position > Protocol.MONSTER_PATH_LENGTH) return;
+                if (hp <= 0 || hp > maxHp || position < 0 || position > Protocol.MONSTER_PATH_LENGTH) return false;
 
                 Monster previous = findMonster(ownLane, id);
+                int spawnWave = previous != null ? previous.spawnWave() : wave;
+                boolean damaged = previous != null && hp < previous.hp();
+                if (damaged && ownLane) {
+                    anyOwnDamaged = true;
+                }
+                long hitAt = previous == null ? now - 2 * HIT_POSE_NANOS - 1
+                        : damaged ? now : previous.hitAt();
+                aliveIds.add(id);
+
+                if (previous != null && previous.tick() == tick) {
+                    monsters.add(new Monster(id, type, spawnWave, hp, maxHp, previous.position(),
+                            previous.previousPosition(), previous.targetPosition(),
+                            previous.movementStarted(), hitAt, tick));
+                    continue;
+                }
+
                 double currentDisplayed = previous == null ? position : previous.displayedPosition(now);
                 double stepPerTick = "ELITE".equals(type) ? 0.45 : 1.0;
                 double nextTarget = Math.min(Protocol.MONSTER_PATH_LENGTH, position + stepPerTick);
-                long started = now;
-                long hitAt = previous == null ? now - 2 * HIT_POSE_NANOS - 1
-                        : hp < previous.hp() ? now : previous.hitAt();
-
-                aliveIds.add(id);
-                monsters.add(new Monster(id, type, hp, maxHp, position, currentDisplayed, nextTarget, started, hitAt));
+                monsters.add(new Monster(id, type, spawnWave, hp, maxHp, position, currentDisplayed, nextTarget, now, hitAt, tick));
             }
             if (ownLane) ownMonsters = monsters;
             else opponentMonsters = monsters;
             pruneTriggeredHits(ownLane, aliveIds);
             checkFlagCollisions(now);
             repaint();
+            return anyOwnDamaged;
         } catch (NumberFormatException ignored) {
-            // Keep the last valid snapshot.
+            return false;
         }
     }
 
@@ -181,10 +226,20 @@ public class MainBackgroundPanel extends JPanel {
         });
     }
 
+    private int laneEndY(boolean ownLane) {
+        int half = PATH_WIDTH / 2;
+        int maxY = Math.max(half, getHeight() - half);
+        if (ownLane) {
+            return Math.max(half, Math.min(maxY, getHeight() - LANE_END_MARGIN_Y));
+        }
+        int minFlagY = FLAG_SIZE;
+        return Math.max(minFlagY, Math.min(maxY, Math.max(OPP_LANE_END_MARGIN_Y, FLAG_SIZE + 4)));
+    }
+
     private Rectangle flagBounds(boolean ownLane) {
         int half = PATH_WIDTH / 2;
         int endX = Math.max(half, getWidth() - half);
-        int endY = ownLane ? getHeight() - 65 : 65;
+        int endY = laneEndY(ownLane);
         int size = FLAG_SIZE;
         int poleOffset = (int) Math.round(size * FLAG_POLE_RATIO);
         int left = FLAG_FLIP ? (endX + poleOffset - size) : (endX - poleOffset);
@@ -229,7 +284,6 @@ public class MainBackgroundPanel extends JPanel {
         return monster == null ? null : monsterPoint(monster, ownLane, System.nanoTime());
     }
 
-    /** 화면에 보이는 위치 기준으로, 원(중심 cx,cy / 반지름 radius) 안에 있는 몬스터 id 목록. */
     List<Integer> monstersInCircle(boolean ownLane, double cx, double cy, double radius) {
         List<Monster> monsters = ownLane ? ownMonsters : opponentMonsters;
         List<Integer> ids = new ArrayList<>();
@@ -252,16 +306,59 @@ public class MainBackgroundPanel extends JPanel {
     private Point2D.Double monsterPoint(Monster monster, boolean ownLane, long now) {
         int left = PATH_WIDTH / 2;
         int right = Math.max(left, getWidth() - left);
-        int startY = ownLane ? getHeight() - 65 : 65;
-        int centerY = getHeight() / 2 + (ownLane ? 14 : -14);
-        int verticalLength = Math.abs(centerY - startY);
-        double routeLength = 2 * verticalLength + right - left;
+        int ownStartY = laneEndY(true) + OWN_MONSTER_START_OFFSET_Y;
+        int oppStartY = laneEndY(false) + OPP_MONSTER_START_OFFSET_Y;
+        int startY = ownLane ? ownStartY : oppStartY;
 
-        double distance = routeLength * monster.displayedPosition(now) / Protocol.MONSTER_PATH_LENGTH;
-        double x = left + Math.max(0, Math.min(right - left, distance - verticalLength));
-        double vertical = Math.min(distance, routeLength - distance);
-        double y = startY + (ownLane ? -1 : 1) * Math.min(verticalLength, vertical);
+        double roadCenterY = getHeight() / 2.0 + BRIDGE_OFFSET_Y;
+        double ownTurnY = roadCenterY + BRIDGE_SPLIT_GAP_Y + OWN_TURN_OFFSET_Y;
+        double oppTurnY = roadCenterY - BRIDGE_SPLIT_GAP_Y + OPP_TURN_OFFSET_Y;
+        double turnY = ownLane ? ownTurnY : oppTurnY;
+
+        double verticalLength = Math.max(1.0, Math.max(
+                Math.abs(ownTurnY - ownStartY),
+                Math.abs(oppTurnY - oppStartY)
+        ));
+        double horizontalLength = Math.max(0.0, right - left);
+        double routeLength = 2.0 * verticalLength + horizontalLength;
+
+        double progress = Math.max(0.0, Math.min(1.0,
+                monster.displayedPosition(now) / Protocol.MONSTER_PATH_LENGTH));
+        double distance = routeLength * progress;
+
+        double x;
+        double y;
+        if (distance <= verticalLength) {
+            x = left;
+            double t = distance / verticalLength;
+            y = startY + (turnY - startY) * t;
+        } else if (distance <= verticalLength + horizontalLength) {
+            x = left + (distance - verticalLength);
+            y = turnY;
+        } else {
+            x = right;
+            double tail = Math.min(verticalLength, distance - verticalLength - horizontalLength);
+            double t = tail / verticalLength;
+            y = turnY + (startY - turnY) * t;
+        }
         return new Point2D.Double(x, y);
+    }
+
+    private void drawSpawnGates(Graphics2D g) {
+        if (spawnGateTile == null || getWidth() <= 0 || getHeight() <= 0) return;
+        int left = PATH_WIDTH / 2;
+        int oppGateY = laneEndY(false) + OPP_MONSTER_START_OFFSET_Y;
+        int ownGateY = laneEndY(true) + OWN_SPAWN_GATE_OFFSET_Y;
+        int size = SPAWN_GATE_SIZE;
+        int half = size / 2;
+
+        Object oldInterp = g.getRenderingHint(RenderingHints.KEY_INTERPOLATION);
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+        g.drawImage(spawnGateTile, left - half, oppGateY - half, size, size, null);
+        g.drawImage(spawnGateTile, left - half, ownGateY - half, size, size, null);
+        if (oldInterp != null) {
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, oldInterp);
+        }
     }
 
     @Override
@@ -273,54 +370,17 @@ public class MainBackgroundPanel extends JPanel {
 
         int width = getWidth();
         int height = getHeight();
-
         long now = System.nanoTime();
 
-        // 1. 바탕: 하늘 + 풍경 + 땅, 그 위에 흐르는 구름
         drawBackdrop(g2d, width, height);
-
-        // 2. H모양 길 (모래/흙 색)
-        Color pathFill = pathFillColor();
-        Color pathEdge = pathFill.darker();
-        int pathWidth = PATH_WIDTH;
-        int leftX = 0;
-        int rightX = width - pathWidth;
-        int centerY = height / 2 - pathWidth / 2;
-
-        g2d.setColor(pathFill);
-        g2d.fillRect(leftX, 0, pathWidth, height);
-        g2d.fillRect(rightX, 0, pathWidth, height);
-        g2d.fillRect(leftX, centerY, rightX - leftX + pathWidth, pathWidth);
-
-        g2d.setColor(pathEdge);
-        g2d.setStroke(new BasicStroke(2));
-        // 바깥쪽 세로 테두리
-        g2d.drawLine(leftX + 1, 0, leftX + 1, height);
-        g2d.drawLine(rightX + pathWidth - 1, 0, rightX + pathWidth - 1, height);
-        // 안쪽 세로 테두리 (가운데 가로 길과 만나는 구간은 비운다)
-        g2d.drawLine(leftX + pathWidth, 0, leftX + pathWidth, centerY);
-        g2d.drawLine(leftX + pathWidth, centerY + pathWidth, leftX + pathWidth, height);
-        g2d.drawLine(rightX, 0, rightX, centerY);
-        g2d.drawLine(rightX, centerY + pathWidth, rightX, height);
-        // 가운데 가로 길 테두리
-        g2d.drawLine(leftX + pathWidth, centerY, rightX, centerY);
-        g2d.drawLine(leftX + pathWidth, centerY + pathWidth, rightX, centerY + pathWidth);
-
-        // 3. 길 끝 깃발 (a/b 두 장을 번갈아 그려 펄럭이게 한다)
+        drawTiledHPath(g2d, width, height);
+        drawSpawnGates(g2d);
         drawFlag(g2d, false);
         drawFlag(g2d, true);
-
-        // 4. 몬스터
         drawMonsters(g2d, opponentMonsters, false, now);
         drawMonsters(g2d, ownMonsters, true, now);
     }
 
-    /** 길 색: 땅이 모래색인 사막 테마에서는 흙색, 나머지는 모래색. */
-    private static Color pathFillColor() {
-        return "desert".equals(THEME) && "color".equals(STYLE) ? DIRT_COLOR : SAND_COLOR;
-    }
-
-    /** 풍경 그림 아래를 채우는 땅 색. fade 그림은 아래가 하늘색으로 끝난다. */
     private static Color groundColor() {
         if (!"color".equals(STYLE)) return SKY_COLOR;
         if ("desert".equals(THEME)) return SAND_COLOR;
@@ -344,6 +404,14 @@ public class MainBackgroundPanel extends JPanel {
         return null;
     }
 
+    private static BufferedImage loadFirstExisting(String... candidates) {
+        for (String name : candidates) {
+            BufferedImage img = loadImage(name);
+            if (img != null) return img;
+        }
+        return null;
+    }
+
     private static BufferedImage[] loadFlag(String color) {
         List<BufferedImage> frames = new ArrayList<>();
         for (String suffix : new String[] { "a", "b" }) {
@@ -357,9 +425,20 @@ public class MainBackgroundPanel extends JPanel {
         if (imagesLoaded) return;
         imagesLoaded = true;
         cloudsImage = loadImage("background_clouds.png");
+        spawnGateTile = loadImage(SPAWN_GATE_TILE_FILE);
         sceneryImage = loadImage("background_" + STYLE + "_" + THEME + ".png");
         ownFlag = loadFlag(OWN_FLAG_COLOR);
         opponentFlag = loadFlag(OPPONENT_FLAG_COLOR);
+
+        grassDirtTL = loadImage("tile_0012.png");
+        grassDirtT  = loadImage("tile_0013.png");
+        grassDirtTR = loadImage("tile_0014.png");
+        grassDirtL  = loadFirstExisting("tile_0024_2.png", "tile_0024.png");
+        dirtCenter  = loadFirstExisting("tile_0025_2.png", "tile_0025.png");
+        grassDirtR  = loadFirstExisting("tile_0026_2.png", "tile_0026.png");
+        grassDirtBL = loadImage("tile_0036.png");
+        grassDirtB  = loadImage("tile_0037.png");
+        grassDirtBR = loadImage("tile_0038.png");
     }
 
     private static BufferedImage scaled(BufferedImage source, int size) {
@@ -371,11 +450,69 @@ public class MainBackgroundPanel extends JPanel {
         return result;
     }
 
-    /**
-     * 위에서부터 하늘 -> 구름 띠 -> 풍경 띠 -> 땅 순서로 쌓는다.
-     * 움직이지 않는 부분은 한 번만 그려 두고, 구름만 매 프레임 옆으로 밀어 그린다.
-     * 이미지가 없으면 하늘색/땅색 단색으로 대신 그린다.
-     */
+    private BufferedImage pickDirtTile(boolean[][] road, int r, int c) {
+        int rows = road.length;
+        int cols = road[0].length;
+        boolean up    = r > 0 && road[r - 1][c];
+        boolean down  = r < rows - 1 && road[r + 1][c];
+        boolean left  = c > 0 && road[r][c - 1];
+        boolean right = c < cols - 1 && road[r][c + 1];
+
+        if (!up && !left && down && right) return grassDirtTL != null ? grassDirtTL : dirtCenter;
+        if (!up && right && down && !left) return grassDirtTR != null ? grassDirtTR : dirtCenter;
+        if (up && !left && !down && right) return grassDirtBL != null ? grassDirtBL : dirtCenter;
+        if (up && left && !down && !right) return grassDirtBR != null ? grassDirtBR : dirtCenter;
+        if (!up && left && right) return grassDirtT != null ? grassDirtT : dirtCenter;
+        if (!down && left && right) return grassDirtB != null ? grassDirtB : dirtCenter;
+        if (!left && up && down) return grassDirtL != null ? grassDirtL : dirtCenter;
+        if (!right && up && down) return grassDirtR != null ? grassDirtR : dirtCenter;
+        return dirtCenter;
+    }
+
+    private void drawTiledHPath(Graphics2D g2d, int width, int height) {
+        if (width <= 0 || height <= 0) return;
+        loadImagesOnce();
+
+        int tileSize = Math.max(16, PATH_WIDTH / 2);
+        int cols = Math.max(3, (int) Math.ceil(width / (double) tileSize));
+        int rows = Math.max(3, (int) Math.ceil(height / (double) tileSize));
+        int roadCols = Math.max(1, (int) Math.round(PATH_WIDTH / (double) tileSize));
+
+        int offsetRows = (int) Math.round(BRIDGE_OFFSET_Y / (double) tileSize);
+        int midStart = Math.max(0, Math.min(rows - roadCols, rows / 2 - roadCols / 2 + offsetRows));
+        int midEnd = Math.min(rows, midStart + roadCols);
+
+        boolean[][] road = new boolean[rows][cols];
+        for (int r = 0; r < rows; r++) {
+            for (int c = 0; c < cols; c++) {
+                boolean leftLeg = c < roadCols;
+                boolean rightLeg = c >= cols - roadCols;
+                boolean centerBridge = r >= midStart && r < midEnd;
+                road[r][c] = leftLeg || rightLeg || centerBridge;
+            }
+        }
+
+        Object oldInterp = g2d.getRenderingHint(RenderingHints.KEY_INTERPOLATION);
+        g2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+
+        for (int r = 0; r < rows; r++) {
+            for (int c = 0; c < cols; c++) {
+                if (!road[r][c]) continue;
+                BufferedImage tile = pickDirtTile(road, r, c);
+                if (tile == null) continue;
+                int x = c * tileSize;
+                int y = r * tileSize;
+                int drawW = Math.min(tileSize, width - x);
+                int drawH = Math.min(tileSize, height - y);
+                g2d.drawImage(tile, x, y, drawW, drawH, null);
+            }
+        }
+
+        if (oldInterp != null) {
+            g2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, oldInterp);
+        }
+    }
+
     private void drawBackdrop(Graphics2D g, int width, int height) {
         if (width <= 0 || height <= 0) return;
         loadImagesOnce();
@@ -405,16 +542,14 @@ public class MainBackgroundPanel extends JPanel {
         }
     }
 
-    /** 몬스터 경로가 끝나는 지점(오른쪽 세로 길의 끝)에 깃발을 세운다. 깃대 밑동이 그 지점에 온다. */
     private void drawFlag(Graphics2D g, boolean ownLane) {
         BufferedImage[] frames = ownLane ? ownFlag : opponentFlag;
         int half = PATH_WIDTH / 2;
         int endX = Math.max(half, getWidth() - half);
-        int endY = ownLane ? getHeight() - 65 : 65;
+        int endY = laneEndY(ownLane);
         int size = FLAG_SIZE;
 
         if (frames == null || frames.length == 0) {
-            // 이미지가 없을 때: 깃대와 삼각 깃발을 직접 그린다.
             boolean wave = (System.currentTimeMillis() / FLAG_FRAME_MS) % 2 == 0;
             Color cloth = "green".equals(ownLane ? OWN_FLAG_COLOR : OPPONENT_FLAG_COLOR)
                     ? new Color(44, 201, 135) : new Color(229, 67, 65);
@@ -444,11 +579,9 @@ public class MainBackgroundPanel extends JPanel {
             int y = (int) point.y;
             int size = monster.drawSize();
 
-            // 이미지(이동 2장 번갈아 / 멈춤 / 피격)로 그린다. 이미지가 없으면 색 원으로 대체된다.
-            MonsterSprites.draw(graphics, monster.spriteState(now), monster.type(), monster.id(),
+            MonsterSprites.draw(graphics, monster.spriteState(now), monster.type(), monster.spawnWave(), monster.id(),
                     x, y, MONSTER_SIZE);
 
-            // 체력 바: 이미지 바로 위
             int barWidth = Math.max(24, size - 6);
             int barX = x - barWidth / 2;
             int barY = y - size / 2 - 6;
